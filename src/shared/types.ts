@@ -1,0 +1,84 @@
+export type ViewMode = 'split' | 'editor' | 'preview'
+
+export type LineEnding = 'lf' | 'crlf'
+
+export interface FileTreeNode {
+  name: string
+  path: string
+  type: 'file' | 'directory'
+  children?: FileTreeNode[]
+}
+
+export interface OpenedDocument {
+  path: string
+  name: string
+  content: string
+  hasBom: boolean
+  lineEnding: LineEnding
+  mtimeMs: number
+  size: number
+}
+
+export type ReadDocumentResult =
+  | { ok: true; document: OpenedDocument }
+  | {
+      ok: false
+      reason: 'unsupported_encoding' | 'not_found' | 'permission_denied' | 'error'
+      message: string
+    }
+
+export interface SaveDocumentRequest {
+  path: string
+  content: string
+  hasBom: boolean
+  lineEnding: LineEnding
+  expectedMtimeMs: number
+  force?: boolean
+}
+
+export type SaveDocumentResult =
+  | { ok: true; mtimeMs: number; size: number }
+  | {
+      ok: false
+      reason: 'conflict' | 'not_found' | 'permission_denied' | 'error'
+      message: string
+      currentMtimeMs?: number
+    }
+
+export interface OpenFolderResponse {
+  rootDir: string
+  tree: FileTreeNode[]
+}
+
+export interface OpenFileResponse {
+  rootDir: string
+  tree: FileTreeNode[]
+  result: ReadDocumentResult
+}
+
+export type OpenLinkResponse =
+  | { ok: true; kind: 'markdown'; document: OpenedDocument; rootDir?: string; tree?: FileTreeNode[] }
+  | { ok: true; kind: 'external' }
+  | {
+      ok: false
+      reason: 'unsupported_file' | 'not_found' | 'unsupported_encoding' | 'permission_denied' | 'error'
+      message: string
+    }
+
+export type UnsavedPromptChoice = 'save' | 'discard' | 'cancel'
+
+export interface MdeditApi {
+  openFileDialog: () => Promise<OpenFileResponse | null>
+  openFolderDialog: () => Promise<OpenFolderResponse | null>
+  readFile: (filePath: string) => Promise<ReadDocumentResult>
+  saveFile: (req: SaveDocumentRequest) => Promise<SaveDocumentResult>
+  readTree: (rootDir: string) => Promise<FileTreeNode[]>
+  openRelativeLink: (
+    currentFilePath: string,
+    href: string,
+    currentRootDir: string | null
+  ) => Promise<OpenLinkResponse>
+  openExternalUrl: (url: string) => Promise<void>
+  confirmCloseResponse: (allowClose: boolean) => void
+  onCloseRequested: (callback: () => void) => () => void
+}

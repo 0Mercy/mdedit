@@ -1,0 +1,19 @@
+appId: com.mdedit.app
+productName: mdedit
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**/*
+  - package.json
+win:
+  target:
+    - target: dir
+      arch:
+        - x64
+mac:
+  target:
+    - dir
+linux:
+  target:
+    - dir

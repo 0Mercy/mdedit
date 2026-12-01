@@ -1,0 +1,138 @@
+import {
+  Columns2,
+  Eye,
+  FileText,
+  FolderOpen,
+  PanelLeft,
+  Pencil,
+  RefreshCw,
+  Save
+} from 'lucide-react'
+import type { ViewMode } from '../../../shared/types'
+
+interface ToolbarProps {
+  sidebarOpen: boolean
+  onToggleSidebar: () => void
+  onOpenFile: () => void
+  onOpenFolder: () => void
+  onRefreshTree: () => void
+  hasRootDir: boolean
+  fileName: string | null
+  filePath: string | null
+  isDirty: boolean
+  viewMode: ViewMode
+  onChangeViewMode: (mode: ViewMode) => void
+  onSave: () => void
+  canSave: boolean
+}
+
+export function Toolbar({
+  sidebarOpen,
+  onToggleSidebar,
+  onOpenFile,
+  onOpenFolder,
+  onRefreshTree,
+  hasRootDir,
+  fileName,
+  filePath,
+  isDirty,
+  viewMode,
+  onChangeViewMode,
+  onSave,
+  canSave
+}: ToolbarProps) {
+  return (
+    <header className="toolbar">
+      <div className="toolbar-group">
+        <button
+          type="button"
+          className={`icon-btn ${sidebarOpen ? 'is-active' : ''}`}
+          onClick={onToggleSidebar}
+          title={sidebarOpen ? '收起目录栏' : '展开目录栏'}
+        >
+          <PanelLeft size={16} />
+        </button>
+
+        <button type="button" className="pill-btn" onClick={onOpenFile} title="打开 Markdown 文件">
+          <FileText size={15} />
+          <span>打开文件</span>
+        </button>
+
+        <button type="button" className="pill-btn" onClick={onOpenFolder} title="打开文件夹">
+          <FolderOpen size={15} />
+          <span>打开文件夹</span>
+        </button>
+
+        {hasRootDir && (
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onRefreshTree}
+            title="刷新目录"
+          >
+            <RefreshCw size={15} />
+          </button>
+        )}
+      </div>
+
+      <div className="toolbar-title" title={filePath ?? undefined}>
+        {fileName ? (
+          <>
+            <span className="toolbar-filename">{fileName}</span>
+            {isDirty && (
+              <span className="dirty-badge" title="有未保存的修改">
+                未保存
+              </span>
+            )}
+            {filePath && <span className="toolbar-filepath">{filePath}</span>}
+          </>
+        ) : (
+          <span className="toolbar-placeholder">mdedit · 本地 Markdown 查看与编辑器</span>
+        )}
+      </div>
+
+      <div className="toolbar-group">
+        <div className="segmented" role="group" aria-label="视图模式">
+          <button
+            type="button"
+            className={`seg-btn ${viewMode === 'editor' ? 'is-active' : ''}`}
+            onClick={() => onChangeViewMode('editor')}
+            title="仅编辑"
+          >
+            <Pencil size={14} />
+            <span>仅编辑</span>
+          </button>
+          <button
+            type="button"
+            className={`seg-btn ${viewMode === 'split' ? 'is-active' : ''}`}
+            onClick={() => onChangeViewMode('split')}
+            title="双栏视图"
+          >
+            <Columns2 size={14} />
+            <span>双栏</span>
+          </button>
+          <button
+            type="button"
+            className={`seg-btn ${viewMode === 'preview' ? 'is-active' : ''}`}
+            onClick={() => onChangeViewMode('preview')}
+            title="仅预览"
+          >
+            <Eye size={14} />
+            <span>仅预览</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className={`pill-btn primary-btn ${canSave ? '' : 'is-disabled'}`}
+          onClick={onSave}
+          disabled={!canSave}
+          title="保存 (Ctrl+S)"
+        >
+          <Save size={15} />
+          <span>保存</span>
+        </button>
+      </div>
+    </header>
+  )
+}

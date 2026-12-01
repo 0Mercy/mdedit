@@ -99,6 +99,18 @@ export type DeleteFileResponse =
   | { ok: true; deletedPath: string; tree: FileTreeNode[] }
   | { ok: false; message: string }
 
+export type CreateFolderResponse =
+  | { ok: true; folderPath: string; tree: FileTreeNode[] }
+  | { ok: false; message: string }
+
+export type SaveImageResponse =
+  | { ok: true; relativePath: string }
+  | { ok: false; message: string }
+
+export type ExportPdfResponse =
+  | { ok: true; outputPath: string }
+  | { ok: false; canceled?: boolean; message?: string }
+
 export type OpenDroppedResponse =
   | { ok: true; kind: 'folder'; rootDir: string; tree: FileTreeNode[]; recentFolders: string[] }
   | {
@@ -138,12 +150,19 @@ export interface MdeditApi {
   readFile: (filePath: string) => Promise<ReadDocumentResult>
   saveFile: (req: SaveDocumentRequest) => Promise<SaveDocumentResult>
   createMarkdownFile: (dirPath: string, fileName: string) => Promise<FileMutationResponse>
+  createFolder: (dirPath: string, folderName: string) => Promise<CreateFolderResponse>
   renameMarkdownFile: (
     oldPath: string,
     newName: string,
     rootDir: string
   ) => Promise<RenameFileResponse>
   deleteMarkdownFile: (filePath: string, rootDir: string) => Promise<DeleteFileResponse>
+  saveClipboardImage: (
+    currentFilePath: string,
+    base64Data: string,
+    ext?: string
+  ) => Promise<SaveImageResponse>
+  exportPdf: (bodyHtml: string, cssText: string, defaultPath?: string) => Promise<ExportPdfResponse>
   readTree: (rootDir: string) => Promise<FileTreeNode[]>
   openRelativeLink: (
     currentFilePath: string,

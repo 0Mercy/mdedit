@@ -218,3 +218,68 @@ export async function renameMarkdownFile(
     return { ok: false, message: mapFsError(err).message }
   }
 }
+
+export async function createFolder(
+  dirPath: string,
+  rawName: string
+): Promise<{ ok: true; folderPath: string } | { ok: false; message: string }> {
+  const trimmed = rawName.trim()
+  if (
+    !trimmed ||
+    trimmed.includes('/') ||
+    trimmed.includes('\\') ||
+    trimmed === '.' ||
+    trimmed === '..'
+  ) {
+    return { ok: false, message: '文件夹名称无效，不能包含路径分隔符或为空' }
+  }
+
+  const folderPath = path.join(dirPath, trimmed)
+  try {
+    await fs.access(folderPath)
+    return { ok: false, message: `文件夹“${trimmed}”已存在` }
+  } catch {
+    // Expected: does not exist
+  }
+
+  try {
+    await fs.mkdir(folderPath)
+    return { ok: true, folderPath }
+  } catch (err) {
+    return { ok: false, message: mapFsError(err).message }
+  }
+}
+
+export async function saveImageAsset(
+  currentFilePath: string,
+  base64Data: string,
+  ext = 'png'
+): Promise<{ ok: true; relativePath: string } | { ok: false; message: string }> {
+  try {
+    const cleanExt = ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'png'
+    const docDir = path.dirname(currentFilePath)
+    const assetsDir = path.join(docDir, 'assets')
+    await fs.mkdir(assetsDir, { recursive: true })
+
+    const now = new Date()
+    const stamp = [
+      now.getFullYear(),
+      String(now.getMonth() + 1).padStart(2, '0'),
+      String(now.getDate()).padStart(2, '0'),
+      '-',
+      String(now.getHours()).padStart(2, '0'),
+      String(now.getMinutes()).padStart(2, '0'),
+      String(now.getSeconds()).padStart(2, '0'),
+      '-',
+      Math.random().toString(36).slice(2, 6)
+    ].join('')
+    const fileName = `img-${stamp}.${cleanExt}`
+    const targetPath = path.join(assetsDir, fileName)
+
+    const buffer = Buffer.from(base64Data, 'base64')
+    await fs.writeFile(targetPath, buffer)
+    return { ok: true, relativePath: `./assets/${fileName}` }
+  } catch (err) {
+    return { ok: false, message: mapFsError(err).message }
+  }
+}

@@ -5,6 +5,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  FolderPlus,
   History,
   ListTree,
   Pencil,
@@ -21,6 +22,7 @@ interface FileTreeProps {
   activeFilePath: string | null
   onSelectFile: (filePath: string) => void
   onRequestNewFile: () => void
+  onRequestNewFolder: () => void
   onRequestRenameFile: (filePath: string, currentName: string) => void
   onRequestDeleteFile: (filePath: string, fileName: string) => void
   recentFolders: string[]
@@ -62,6 +64,7 @@ export function FileTree({
   activeFilePath,
   onSelectFile,
   onRequestNewFile,
+  onRequestNewFolder,
   onRequestRenameFile,
   onRequestDeleteFile,
   recentFolders,
@@ -133,15 +136,26 @@ export function FileTree({
         </div>
 
         {sidebarTab === 'files' && rootDir && (
-          <button
-            type="button"
-            className="sidebar-action-btn"
-            onClick={onRequestNewFile}
-            title="新建 Markdown 文件"
-            aria-label="新建 Markdown 文件"
-          >
-            <FilePlus size={14} />
-          </button>
+          <div className="sidebar-actions">
+            <button
+              type="button"
+              className="sidebar-action-btn"
+              onClick={onRequestNewFile}
+              title="新建 Markdown 文件"
+              aria-label="新建 Markdown 文件"
+            >
+              <FilePlus size={14} />
+            </button>
+            <button
+              type="button"
+              className="sidebar-action-btn"
+              onClick={onRequestNewFolder}
+              title="新建文件夹"
+              aria-label="新建文件夹"
+            >
+              <FolderPlus size={14} />
+            </button>
+          </div>
         )}
       </div>
 

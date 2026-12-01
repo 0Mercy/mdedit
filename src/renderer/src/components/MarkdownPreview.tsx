@@ -1,3 +1,4 @@
+import mermaid from 'mermaid'
 import {
   useEffect,
   useMemo,
@@ -7,6 +8,19 @@ import {
   type MouseEvent,
   type MutableRefObject
 } from 'react'
+
+let mermaidInitialized = false
+let mermaidCounter = 0
+
+function ensureMermaidInit(): void {
+  if (mermaidInitialized) return
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: 'neutral',
+    securityLevel: 'strict'
+  })
+  mermaidInitialized = true
+}
 import { renderMarkdownBlocks, slugifyHeading } from '../utils/markdown'
 import {
   extractMarkdownLineRange,
@@ -70,6 +84,44 @@ export function MarkdownPreview({
   const [editing, setEditing] = useState<EditingBlockState | null>(null)
 
   const blocks = useMemo(() => renderMarkdownBlocks(content, filePath), [content, filePath])
+
+  // Render Mermaid diagrams after DOM blocks update
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const nodes = Array.from(
+      container.querySelectorAll<HTMLElement>('.mermaid-block[data-mermaid]')
+    )
+    if (nodes.length === 0) return
+
+    ensureMermaidInit()
+    let cancelled = false
+
+    void (async () => {
+      for (const node of nodes) {
+        if (cancelled) return
+        const code = node.dataset.mermaid ?? ''
+        if (!code.trim()) continue
+        const id = `mdedit-mermaid-${++mermaidCounter}`
+        try {
+          const { svg } = await mermaid.render(id, code)
+          if (!cancelled) {
+            node.innerHTML = svg
+            node.classList.add('is-rendered')
+          }
+        } catch (err) {
+          if (!cancelled) {
+            const msg = err instanceof Error ? err.message : 'Mermaid 语法错误'
+            node.innerHTML = `<pre class="mermaid-error">${msg.replace(/</g, '&lt;')}</pre>`
+          }
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [blocks, editing])
 
   // Reset inline edit state when switching documents
   useEffect(() => {

@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify'
 import hljs from 'highlight.js'
-import { Marked, type Tokens } from 'marked'
+import katex from 'katex'
+import { Marked, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 
 export interface RenderedMarkdownBlock {
   startLine: number
@@ -26,6 +27,57 @@ DOMPurify.addHook('uponSanitizeElement', (node) => {
     node.removeAttribute('disabled')
   }
 })
+
+const blockMathExtension: TokenizerAndRendererExtension = {
+  name: 'blockMath',
+  level: 'block',
+  start(src: string) {
+    return src.indexOf('$$')
+  },
+  tokenizer(src: string) {
+    const match = src.match(/^\$\$\s*\n?([\s\S]+?)\n?\$\$(?:\n+|$)/)
+    if (!match) return undefined
+    return {
+      type: 'blockMath',
+      raw: match[0],
+      text: match[1].trim()
+    }
+  },
+  renderer(token) {
+    const tex = 'text' in token && typeof token.text === 'string' ? token.text : ''
+    const rendered = katex.renderToString(tex, {
+      displayMode: true,
+      throwOnError: false
+    })
+    return `<div class="katex-block">${rendered}</div>\n`
+  }
+}
+
+const inlineMathExtension: TokenizerAndRendererExtension = {
+  name: 'inlineMath',
+  level: 'inline',
+  start(src: string) {
+    return src.indexOf('$')
+  },
+  tokenizer(src: string) {
+    const match = src.match(/^\$(?!\$)([^$\n]+?)\$(?!\d)/)
+    if (!match) return undefined
+    const tex = match[1].trim()
+    if (!tex) return undefined
+    return {
+      type: 'inlineMath',
+      raw: match[0],
+      text: tex
+    }
+  },
+  renderer(token) {
+    const tex = 'text' in token && typeof token.text === 'string' ? token.text : ''
+    return katex.renderToString(tex, {
+      displayMode: false,
+      throwOnError: false
+    })
+  }
+}
 
 function getDirName(filePath: string): string {
   const normalized = filePath.replace(/\\/g, '/')
@@ -69,6 +121,7 @@ export function renderMarkdownBlocks(
   })
 
   renderer.use({
+    extensions: [blockMathExtension, inlineMathExtension],
     renderer: {
       heading({ tokens, depth }: Tokens.Heading): string {
         const innerHtml = this.parser.parseInline(tokens)
@@ -86,6 +139,9 @@ export function renderMarkdownBlocks(
       },
       code({ text, lang }: Tokens.Code): string {
         const language = (lang ?? '').trim().split(/\s+/)[0].toLowerCase()
+        if (language === 'mermaid') {
+          return `<div class="mermaid-block" data-mermaid="${escapeAttr(text)}"><pre class="mermaid-source">${escapeHtml(text)}</pre></div>\n`
+        }
         if (language && hljs.getLanguage(language)) {
           const highlighted = hljs.highlight(text, { language }).value
           return `<pre><code class="hljs language-${escapeAttr(language)}">${highlighted}</code></pre>\n`
@@ -126,6 +182,7 @@ export function renderMarkdownBlocks(
     const singleList = Object.assign([token], { links: tokens.links })
     const rawBlockHtml = renderer.parser(singleList)
     const sanitized = DOMPurify.sanitize(rawBlockHtml, {
+      USE_PROFILES: { html: true, mathMl: true },
       ALLOWED_URI_REGEXP:
         /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|mdedit-local):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i,
       FORBID_TAGS: [

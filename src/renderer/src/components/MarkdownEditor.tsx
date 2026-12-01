@@ -11,8 +11,10 @@ export interface EditorScrollHandle {
 
 interface MarkdownEditorProps {
   docKey: string
+  filePath?: string | null
   value: string
   onChange: (nextValue: string) => void
+  onNotify?: (message: string) => void
   scrollHandleRef?: MutableRefObject<EditorScrollHandle | null>
   onScrollLine?: (line: number, atBottom: boolean) => void
 }
@@ -58,18 +60,24 @@ const lightEditorTheme = EditorView.theme({
 
 export function MarkdownEditor({
   docKey,
+  filePath,
   value,
   onChange,
+  onNotify,
   scrollHandleRef,
   onScrollLine
 }: MarkdownEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
+  const onNotifyRef = useRef(onNotify)
+  const filePathRef = useRef(filePath)
   const onScrollLineRef = useRef(onScrollLine)
   const latestValueRef = useRef(value)
 
   onChangeRef.current = onChange
+  onNotifyRef.current = onNotify
+  filePathRef.current = filePath
   onScrollLineRef.current = onScrollLine
   latestValueRef.current = value
 
@@ -88,6 +96,44 @@ export function MarkdownEditor({
         markdown(),
         EditorView.lineWrapping,
         lightEditorTheme,
+        EditorView.domEventHandlers({
+          paste(event, editorView) {
+            const items = event.clipboardData?.items
+            if (!items) return false
+            for (const item of Array.from(items)) {
+              if (!item.type.startsWith('image/')) continue
+              const activePath = filePathRef.current
+              if (!activePath) return false
+              const file = item.getAsFile()
+              if (!file) continue
+
+              event.preventDefault()
+              const ext = item.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png'
+              void file.arrayBuffer().then(async (buf) => {
+                const bytes = new Uint8Array(buf)
+                let binary = ''
+                const chunkSize = 0x8000
+                for (let i = 0; i < bytes.length; i += chunkSize) {
+                  binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+                }
+                const base64 = btoa(binary)
+                const res = await window.api.saveClipboardImage(activePath, base64, ext)
+                if (!res.ok) {
+                  onNotifyRef.current?.(res.message)
+                  return
+                }
+                const insertText = `![image](${res.relativePath})`
+                const { from, to } = editorView.state.selection.main
+                editorView.dispatch({
+                  changes: { from, to, insert: insertText },
+                  selection: { anchor: from + insertText.length }
+                })
+              })
+              return true
+            }
+            return false
+          }
+        }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString())

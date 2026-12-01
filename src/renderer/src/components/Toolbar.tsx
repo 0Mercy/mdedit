@@ -1,6 +1,7 @@
 import {
   Columns2,
   Eye,
+  FileDown,
   FileText,
   FolderOpen,
   PanelLeft,
@@ -25,6 +26,8 @@ interface ToolbarProps {
   onChangeViewMode: (mode: ViewMode) => void
   onSave: () => void
   canSave: boolean
+  onExportPdf: () => void
+  canExportPdf: boolean
   onOpenSettings: () => void
   hasDownloadedUpdate: boolean
 }
@@ -43,6 +46,8 @@ export function Toolbar({
   onChangeViewMode,
   onSave,
   canSave,
+  onExportPdf,
+  canExportPdf,
   onOpenSettings,
   hasDownloadedUpdate
 }: ToolbarProps) {
@@ -136,6 +141,17 @@ export function Toolbar({
         >
           <Save size={15} />
           <span>保存</span>
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onExportPdf}
+          disabled={!canExportPdf}
+          title="导出为 PDF"
+          aria-label="导出为 PDF"
+        >
+          <FileDown size={15} />
         </button>
 
         <button

@@ -12,6 +12,7 @@ import { MarkdownEditor, type EditorScrollHandle } from './components/MarkdownEd
 import { MarkdownPreview, type PreviewScrollHandle } from './components/MarkdownPreview'
 import { Modal } from './components/Modal'
 import { Toolbar } from './components/Toolbar'
+import { renderMarkdownBlocks } from './utils/markdown'
 import { extractOutline } from './utils/outline'
 
 type PendingAction =
@@ -51,6 +52,10 @@ export function App() {
   const [conflictOpen, setConflictOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [newFileModal, setNewFileModal] = useState<{ open: boolean; name: string }>({
+    open: false,
+    name: ''
+  })
+  const [newFolderModal, setNewFolderModal] = useState<{ open: boolean; name: string }>({
     open: false,
     name: ''
   })
@@ -453,6 +458,48 @@ export function App() {
     showToast(`已创建 ${res.document.name}`, 'info')
   }
 
+  const handleCreateNewFolder = async () => {
+    if (!rootDir) return
+    const res = await window.api.createFolder(rootDir, newFolderModal.name)
+    if (!res.ok) {
+      showToast(res.message, 'error')
+      return
+    }
+    const createdName = newFolderModal.name.trim()
+    setNewFolderModal({ open: false, name: '' })
+    setTree(res.tree)
+    showToast(`已创建文件夹“${createdName}”（在其中新建或放入 .md 文件后将显示）`, 'info')
+  }
+
+  const handleExportPdf = async () => {
+    if (!activeDoc) return
+    const previewEl = document.querySelector<HTMLElement>('.preview-container .markdown-body')
+    const bodyHtml = previewEl
+      ? previewEl.innerHTML
+      : renderMarkdownBlocks(content, activeDoc.path)
+          .map((b) => `<div class="md-block">${b.html}</div>`)
+          .join('\n')
+
+    let cssText = ''
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        for (const rule of Array.from(sheet.cssRules)) {
+          cssText += `${rule.cssText}\n`
+        }
+      } catch {
+        // Ignore cross-origin stylesheets if any
+      }
+    }
+
+    const defaultPdfPath = activeDoc.path.replace(/\.(md|markdown)$/i, '.pdf')
+    const res = await window.api.exportPdf(bodyHtml, cssText, defaultPdfPath)
+    if (res.ok) {
+      showToast('已导出 PDF', 'info')
+    } else if (!res.canceled && res.message) {
+      showToast(res.message, 'error')
+    }
+  }
+
   const handleConfirmRename = async () => {
     if (!renameModal || !rootDir) return
     const res = await window.api.renameMarkdownFile(renameModal.oldPath, renameModal.name, rootDir)
@@ -641,6 +688,8 @@ export function App() {
         onChangeViewMode={setViewMode}
         onSave={() => void executeSave(false)}
         canSave={activeDoc !== null && isDirty}
+        onExportPdf={() => void handleExportPdf()}
+        canExportPdf={activeDoc !== null}
         onOpenSettings={() => setSettingsOpen(true)}
         hasDownloadedUpdate={updateStatus.state === 'downloaded'}
       />
@@ -653,6 +702,7 @@ export function App() {
             activeFilePath={activeDoc?.path ?? null}
             onSelectFile={(filePath) => requestAction({ type: 'select-file', filePath })}
             onRequestNewFile={() => requestAction({ type: 'new-file' })}
+            onRequestNewFolder={() => setNewFolderModal({ open: true, name: '' })}
             onRequestRenameFile={(filePath, currentName) =>
               setRenameModal({ oldPath: filePath, name: currentName })
             }
@@ -731,8 +781,10 @@ export function App() {
                 >
                   <MarkdownEditor
                     docKey={docKey}
+                    filePath={activeDoc.path}
                     value={content}
                     onChange={(next) => updateContentWithHistory(next, true)}
+                    onNotify={(msg) => showToast(msg, 'error')}
                     scrollHandleRef={editorScrollHandleRef}
                     onScrollLine={handleEditorScrollLine}
                   />
@@ -913,6 +965,43 @@ export function App() {
                 type="button"
                 className="pill-btn primary-btn"
                 onClick={() => void handleCreateNewFile()}
+              >
+                创建
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {newFolderModal.open && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-card">
+            <h2 className="modal-title">新建文件夹</h2>
+            <p className="modal-desc">将在当前根目录创建子文件夹。</p>
+            <input
+              type="text"
+              className="modal-input"
+              placeholder="例如：章节笔记"
+              autoFocus
+              value={newFolderModal.name}
+              onChange={(e) => setNewFolderModal({ open: true, name: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleCreateNewFolder()
+                if (e.key === 'Escape') setNewFolderModal({ open: false, name: '' })
+              }}
+            />
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => setNewFolderModal({ open: false, name: '' })}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="pill-btn primary-btn"
+                onClick={() => void handleCreateNewFolder()}
               >
                 创建
               </button>

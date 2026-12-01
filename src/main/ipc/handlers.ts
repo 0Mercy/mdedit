@@ -2,11 +2,13 @@ import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { promises as fs } from 'fs'
 import path from 'path'
 import {
+  createFolder,
   createMarkdownFile,
   isMarkdownFilename,
   readDocument,
   renameMarkdownFile,
-  saveDocument
+  saveDocument,
+  saveImageAsset
 } from '../services/fileService'
 import {
   clearRecentFolders,
@@ -20,7 +22,9 @@ import {
 import { buildMarkdownTree, isPathInsideRoot } from '../services/treeService'
 import { checkForUpdatesManually, quitAndInstallUpdate } from '../services/updaterService'
 import type {
+  CreateFolderResponse,
   DeleteFileResponse,
+  ExportPdfResponse,
   FileMutationResponse,
   OpenDroppedResponse,
   OpenFileResponse,
@@ -29,6 +33,7 @@ import type {
   OpenRecentFolderResponse,
   RenameFileResponse,
   SaveDocumentRequest,
+  SaveImageResponse,
   UiState
 } from '../../shared/types'
 
@@ -298,4 +303,98 @@ export function registerIpcHandlers(
   ipcMain.handle('settings:saveUiState', async (_event, partial: Partial<UiState>) => {
     await saveUiStateSetting(partial)
   })
+
+  ipcMain.handle(
+    'folder:create',
+    async (_event, dirPath: string, folderName: string): Promise<CreateFolderResponse> => {
+      const res = await createFolder(dirPath, folderName)
+      if (!res.ok) {
+        return { ok: false, message: res.message }
+      }
+      const tree = await buildMarkdownTree(dirPath)
+      return { ok: true, folderPath: res.folderPath, tree }
+    }
+  )
+
+  ipcMain.handle(
+    'file:saveImageAsset',
+    async (
+      _event,
+      currentFilePath: string,
+      base64Data: string,
+      ext?: string
+    ): Promise<SaveImageResponse> => {
+      return saveImageAsset(currentFilePath, base64Data, ext)
+    }
+  )
+
+  ipcMain.handle(
+    'export:pdf',
+    async (
+      _event,
+      bodyHtml: string,
+      cssText: string,
+      defaultPath?: string
+    ): Promise<ExportPdfResponse> => {
+      const win = getMainWindow()
+      const options: Electron.SaveDialogOptions = {
+        title: '导出为 PDF',
+        defaultPath: defaultPath || 'document.pdf',
+        filters: [{ name: 'PDF 文档', extensions: ['pdf'] }]
+      }
+      const { canceled, filePath } = win
+        ? await dialog.showSaveDialog(win, options)
+        : await dialog.showSaveDialog(options)
+
+      if (canceled || !filePath) {
+        return { ok: false, canceled: true }
+      }
+
+      const printHtml = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    ${cssText}
+    html, body { background: #ffffff !important; height: auto !important; overflow: visible !important; }
+    .markdown-body { max-width: 100% !important; padding: 0 !important; }
+    .md-block-editable:hover { background: transparent !important; }
+    pre, blockquote, table, img, .mermaid-block { break-inside: avoid; }
+  </style>
+</head>
+<body>
+  <article class="markdown-body">${bodyHtml}</article>
+</body>
+</html>`
+
+      let printWin: BrowserWindow | null = null
+      try {
+        printWin = new BrowserWindow({
+          show: false,
+          width: 900,
+          height: 1200,
+          webPreferences: {
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false
+          }
+        })
+        await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(printHtml)}`)
+        const pdfBuffer = await printWin.webContents.printToPDF({
+          printBackground: true,
+          pageSize: 'A4',
+          margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 }
+        })
+        await fs.writeFile(filePath, pdfBuffer)
+        return { ok: true, outputPath: filePath }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        return { ok: false, message: `导出 PDF 失败：${msg}` }
+      } finally {
+        if (printWin && !printWin.isDestroyed()) {
+          printWin.close()
+        }
+      }
+    }
+  )
 }

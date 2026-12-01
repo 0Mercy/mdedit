@@ -17,10 +17,16 @@ const api: MdeditApi = {
   saveFile: (req: SaveDocumentRequest) => ipcRenderer.invoke('file:save', req),
   createMarkdownFile: (dirPath: string, fileName: string) =>
     ipcRenderer.invoke('file:create', dirPath, fileName),
+  createFolder: (dirPath: string, folderName: string) =>
+    ipcRenderer.invoke('folder:create', dirPath, folderName),
   renameMarkdownFile: (oldPath: string, newName: string, rootDir: string) =>
     ipcRenderer.invoke('file:rename', oldPath, newName, rootDir),
   deleteMarkdownFile: (filePath: string, rootDir: string) =>
     ipcRenderer.invoke('file:delete', filePath, rootDir),
+  saveClipboardImage: (currentFilePath: string, base64Data: string, ext?: string) =>
+    ipcRenderer.invoke('file:saveImageAsset', currentFilePath, base64Data, ext),
+  exportPdf: (bodyHtml: string, cssText: string, defaultPath?: string) =>
+    ipcRenderer.invoke('export:pdf', bodyHtml, cssText, defaultPath),
   readTree: (rootDir: string) => ipcRenderer.invoke('tree:read', rootDir),
   openRelativeLink: (currentFilePath: string, href: string, currentRootDir: string | null) =>
     ipcRenderer.invoke('link:openRelative', currentFilePath, href, currentRootDir),

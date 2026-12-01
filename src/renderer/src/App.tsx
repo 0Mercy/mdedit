@@ -36,7 +36,7 @@ interface ToastState {
 export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
-  const [viewMode, setViewMode] = useState<ViewMode>('split')
+  const [viewMode, setViewMode] = useState<ViewMode>('preview')
   const [splitRatio, setSplitRatio] = useState(0.5)
   const [isResizing, setIsResizing] = useState(false)
   const [isDragOver, setIsDragOver] = useState(false)
@@ -70,9 +70,10 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>({
     autoUpdateEnabled: false,
     outlineDefaultOpen: false,
+    defaultViewMode: 'preview',
     appVersion: '0.1.4',
     recentFolders: [],
-    uiState: { sidebarOpen: true, viewMode: 'split', splitRatio: 0.5 }
+    uiState: { sidebarOpen: true, viewMode: 'preview', splitRatio: 0.5 }
   })
   const uiHydratedRef = useRef(false)
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
@@ -397,7 +398,7 @@ export function App() {
     void window.api.getSettings().then((loaded) => {
       setSettings(loaded)
       setSidebarOpen(loaded.uiState.sidebarOpen)
-      setViewMode(loaded.uiState.viewMode)
+      setViewMode(loaded.defaultViewMode)
       setSplitRatio(loaded.uiState.splitRatio)
       if (loaded.outlineDefaultOpen) {
         setSidebarTab('outline')
@@ -442,6 +443,12 @@ export function App() {
     const updated = await window.api.setOutlineDefaultOpen(enabled)
     setSettings(updated)
     setSidebarTab(enabled ? 'outline' : 'files')
+  }
+
+  const handleChangeDefaultViewMode = async (mode: ViewMode) => {
+    const updated = await window.api.setDefaultViewMode(mode)
+    setSettings(updated)
+    setViewMode(mode)
   }
 
   const handleCreateNewFile = async () => {
@@ -899,6 +906,36 @@ export function App() {
                 onChange={(e) => void handleToggleOutlineDefault(e.target.checked)}
               />
             </label>
+
+            <div className="setting-row">
+              <div className="setting-info">
+                <span className="setting-label">默认打开视图</span>
+                <span className="setting-hint">启动应用时默认进入的编辑/预览模式</span>
+              </div>
+              <div className="segmented" role="group" aria-label="默认打开视图">
+                <button
+                  type="button"
+                  className={`seg-btn ${settings.defaultViewMode === 'preview' ? 'is-active' : ''}`}
+                  onClick={() => void handleChangeDefaultViewMode('preview')}
+                >
+                  仅预览
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${settings.defaultViewMode === 'split' ? 'is-active' : ''}`}
+                  onClick={() => void handleChangeDefaultViewMode('split')}
+                >
+                  双栏
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${settings.defaultViewMode === 'editor' ? 'is-active' : ''}`}
+                  onClick={() => void handleChangeDefaultViewMode('editor')}
+                >
+                  仅编辑
+                </button>
+              </div>
+            </div>
 
             {updateStatus.message && (
               <div className={`update-status update-${updateStatus.state}`}>

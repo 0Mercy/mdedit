@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { MdeditApi, SaveDocumentRequest, UiState, UpdateStatus } from '../shared/types'
+import type { MdeditApi, SaveDocumentRequest, UiState, UpdateStatus, ViewMode } from '../shared/types'
 
 const api: MdeditApi = {
   openFileDialog: () => ipcRenderer.invoke('dialog:openFile'),
@@ -44,6 +44,8 @@ const api: MdeditApi = {
   setAutoUpdate: (enabled: boolean) => ipcRenderer.invoke('settings:setAutoUpdate', enabled),
   setOutlineDefaultOpen: (enabled: boolean) =>
     ipcRenderer.invoke('settings:setOutlineDefaultOpen', enabled),
+  setDefaultViewMode: (mode: ViewMode) =>
+    ipcRenderer.invoke('settings:setDefaultViewMode', mode),
   saveUiState: (partial: Partial<UiState>) => ipcRenderer.invoke('settings:saveUiState', partial),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),

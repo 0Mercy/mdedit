@@ -16,6 +16,7 @@ export interface WindowBounds {
 interface StoredSettings {
   autoUpdateEnabled?: boolean
   outlineDefaultOpen?: boolean
+  defaultViewMode?: ViewMode
   recentFolders?: string[]
   uiState?: Partial<UiState>
   windowBounds?: WindowBounds
@@ -23,7 +24,7 @@ interface StoredSettings {
 
 const DEFAULT_UI_STATE: UiState = {
   sidebarOpen: true,
-  viewMode: 'split',
+  viewMode: 'preview',
   splitRatio: 0.5
 }
 
@@ -80,10 +81,16 @@ function normalizeUiState(raw: Partial<UiState> | undefined): UiState {
   }
 }
 
+function normalizeViewMode(mode: unknown, fallback: ViewMode = 'preview'): ViewMode {
+  return mode === 'editor' || mode === 'preview' || mode === 'split' ? mode : fallback
+}
+
 function toAppSettings(stored: StoredSettings): AppSettings {
+  const defaultViewMode = normalizeViewMode(stored.defaultViewMode, 'preview')
   return {
     autoUpdateEnabled: stored.autoUpdateEnabled ?? false,
     outlineDefaultOpen: stored.outlineDefaultOpen ?? false,
+    defaultViewMode,
     appVersion: app.getVersion(),
     recentFolders: normalizeRecentList(stored.recentFolders),
     uiState: normalizeUiState(stored.uiState)
@@ -105,6 +112,13 @@ export async function updateAutoUpdateSetting(enabled: boolean): Promise<AppSett
 export async function updateOutlineDefaultOpenSetting(enabled: boolean): Promise<AppSettings> {
   const stored = await readStoredSettings()
   stored.outlineDefaultOpen = enabled
+  await writeStoredSettings(stored)
+  return toAppSettings(stored)
+}
+
+export async function updateDefaultViewModeSetting(mode: ViewMode): Promise<AppSettings> {
+  const stored = await readStoredSettings()
+  stored.defaultViewMode = normalizeViewMode(mode, 'preview')
   await writeStoredSettings(stored)
   return toAppSettings(stored)
 }

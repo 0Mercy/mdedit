@@ -17,6 +17,7 @@ import {
   removeRecentFolder,
   saveUiStateSetting,
   updateAutoUpdateSetting,
+  updateDefaultViewModeSetting,
   updateOutlineDefaultOpenSetting
 } from '../services/settingsService'
 import { buildMarkdownTree, isPathInsideRoot } from '../services/treeService'
@@ -34,7 +35,8 @@ import type {
   RenameFileResponse,
   SaveDocumentRequest,
   SaveImageResponse,
-  UiState
+  UiState,
+  ViewMode
 } from '../../shared/types'
 
 export function registerIpcHandlers(
@@ -298,6 +300,10 @@ export function registerIpcHandlers(
 
   ipcMain.handle('settings:setOutlineDefaultOpen', async (_event, enabled: boolean) => {
     return updateOutlineDefaultOpenSetting(enabled)
+  })
+
+  ipcMain.handle('settings:setDefaultViewMode', async (_event, mode: ViewMode) => {
+    return updateDefaultViewModeSetting(mode)
   })
 
   ipcMain.handle('settings:saveUiState', async (_event, partial: Partial<UiState>) => {

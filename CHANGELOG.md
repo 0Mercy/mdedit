@@ -1,5 +1,13 @@
 # 更新日志 (Changelog)
 
+## v0.1.2 (2026-12-01)
+
+### 新增与修复
+- **联网自动更新**：接入 `electron-updater`，支持从 GitHub Releases 检查、下载并重启安装新版本；在右上角「设置与更新」弹窗中提供**自动检查更新开关**与手动检查按钮。
+- **发布流程修复**：修复 GitHub Actions 在打 tag 构建时 `electron-builder` 因缺少 `GH_TOKEN` 提前尝试发布导致的失败问题，确保 `.exe` 安装包与 `latest.yml` 正常发布到 GitHub Releases。
+
+---
+
 ## v0.1.1 (2026-12-01)
 
 ### 新增与优化

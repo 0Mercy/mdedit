@@ -32,7 +32,7 @@ jobs:
           npm test
 
       - name: Build Windows installer
-        run: npm run pack:win
+        run: npm run pack:win -- --publish never
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4

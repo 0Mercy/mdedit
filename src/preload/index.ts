@@ -48,6 +48,7 @@ const api: MdeditApi = {
     ipcRenderer.invoke('settings:setDefaultViewMode', mode),
   saveUiState: (partial: Partial<UiState>) => ipcRenderer.invoke('settings:saveUiState', partial),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
   onUpdateStatus: (callback: (status: UpdateStatus) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, status: UpdateStatus) => callback(status)

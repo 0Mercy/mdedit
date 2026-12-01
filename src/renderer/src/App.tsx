@@ -51,6 +51,7 @@ export function App() {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
   const [conflictOpen, setConflictOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [updateAvailablePromptOpen, setUpdateAvailablePromptOpen] = useState(false)
   const [newFileModal, setNewFileModal] = useState<{ open: boolean; name: string }>({
     open: false,
     name: ''
@@ -407,7 +408,10 @@ export function App() {
     })
     return window.api.onUpdateStatus((status) => {
       setUpdateStatus(status)
-      if (status.state === 'downloaded') {
+      if (status.state === 'available') {
+        setUpdateAvailablePromptOpen(true)
+      } else if (status.state === 'downloaded') {
+        setUpdateAvailablePromptOpen(false)
         showToast(`新版本 v${status.version ?? ''} 已下载，可在右上角设置中重启安装`, 'info')
       }
     })
@@ -698,7 +702,9 @@ export function App() {
         onExportPdf={() => void handleExportPdf()}
         canExportPdf={activeDoc !== null}
         onOpenSettings={() => setSettingsOpen(true)}
-        hasDownloadedUpdate={updateStatus.state === 'downloaded'}
+        hasDownloadedUpdate={
+          updateStatus.state === 'available' || updateStatus.state === 'downloaded'
+        }
       />
 
       <div className="workspace">
@@ -883,8 +889,8 @@ export function App() {
 
             <label className="setting-row">
               <div className="setting-info">
-                <span className="setting-label">自动检查并下载更新</span>
-                <span className="setting-hint">启动应用时从 GitHub Releases 检查新版本</span>
+                <span className="setting-label">启动时自动检查更新</span>
+                <span className="setting-hint">启动应用时从 GitHub Releases 检查新版本并提示</span>
               </div>
               <input
                 type="checkbox"
@@ -958,6 +964,14 @@ export function App() {
                 >
                   立即重启安装
                 </button>
+              ) : updateStatus.state === 'available' ? (
+                <button
+                  type="button"
+                  className="pill-btn primary-btn"
+                  onClick={() => void window.api.downloadUpdate()}
+                >
+                  立即下载新版本
+                </button>
               ) : (
                 <button
                   type="button"
@@ -965,7 +979,11 @@ export function App() {
                   disabled={updateStatus.state === 'checking' || updateStatus.state === 'downloading'}
                   onClick={() => void window.api.checkForUpdates()}
                 >
-                  {updateStatus.state === 'checking' ? '检查中…' : '立即检查更新'}
+                  {updateStatus.state === 'checking'
+                    ? '检查中…'
+                    : updateStatus.state === 'downloading'
+                      ? `下载中 ${updateStatus.progress ?? 0}%`
+                      : '立即检查更新'}
                 </button>
               )}
             </div>
@@ -1093,6 +1111,32 @@ export function App() {
             onClick={() => void handleConfirmDelete()}
           >
             移至回收站
+          </button>
+        </Modal>
+      )}
+
+      {updateAvailablePromptOpen && updateStatus.state === 'available' && !settingsOpen && (
+        <Modal
+          title={`发现新版本 v${updateStatus.version ?? ''}`}
+          description="检测到 GitHub Releases 有新版本可用，是否立即下载更新包？"
+        >
+          <button
+            type="button"
+            className="pill-btn"
+            onClick={() => setUpdateAvailablePromptOpen(false)}
+          >
+            稍后
+          </button>
+          <button
+            type="button"
+            className="pill-btn primary-btn"
+            onClick={() => {
+              setUpdateAvailablePromptOpen(false)
+              setSettingsOpen(true)
+              void window.api.downloadUpdate()
+            }}
+          >
+            立即下载
           </button>
         </Modal>
       )}

@@ -182,6 +182,7 @@ export interface MdeditApi {
   setDefaultViewMode: (mode: ViewMode) => Promise<AppSettings>
   saveUiState: (partial: Partial<UiState>) => Promise<void>
   checkForUpdates: () => Promise<void>
+  downloadUpdate: () => Promise<void>
   installUpdate: () => Promise<void>
   onUpdateStatus: (callback: (status: UpdateStatus) => void) => () => void
 }

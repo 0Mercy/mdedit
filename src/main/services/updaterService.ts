@@ -20,7 +20,7 @@ export function initUpdater(getMainWindow: () => BrowserWindow | null): void {
   if (initialized) return
   initialized = true
 
-  autoUpdater.autoDownload = true
+  autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = true
 
   autoUpdater.on('checking-for-update', () => {
@@ -31,7 +31,7 @@ export function initUpdater(getMainWindow: () => BrowserWindow | null): void {
     sendStatus({
       state: 'available',
       version: info.version,
-      message: `发现新版本 v${info.version}，正在下载…`
+      message: `发现新版本 v${info.version}，请确认是否下载`
     })
   })
 
@@ -96,6 +96,16 @@ export async function checkForUpdatesManually(): Promise<void> {
   }
   try {
     await autoUpdater.checkForUpdates()
+  } catch {
+    // Handled by autoUpdater 'error' listener
+  }
+}
+
+export async function downloadAvailableUpdate(): Promise<void> {
+  if (!app.isPackaged) return
+  try {
+    sendStatus({ state: 'downloading', progress: 0, message: '正在开始下载更新…' })
+    await autoUpdater.downloadUpdate()
   } catch {
     // Handled by autoUpdater 'error' listener
   }

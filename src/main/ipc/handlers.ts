@@ -21,7 +21,11 @@ import {
   updateOutlineDefaultOpenSetting
 } from '../services/settingsService'
 import { buildMarkdownTree, isPathInsideRoot } from '../services/treeService'
-import { checkForUpdatesManually, quitAndInstallUpdate } from '../services/updaterService'
+import {
+  checkForUpdatesManually,
+  downloadAvailableUpdate,
+  quitAndInstallUpdate
+} from '../services/updaterService'
 import type {
   CreateFolderResponse,
   DeleteFileResponse,
@@ -191,6 +195,10 @@ export function registerIpcHandlers(
 
   ipcMain.handle('updater:check', async () => {
     await checkForUpdatesManually()
+  })
+
+  ipcMain.handle('updater:download', async () => {
+    await downloadAvailableUpdate()
   })
 
   ipcMain.handle('updater:install', () => {

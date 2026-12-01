@@ -43,7 +43,7 @@ export function App() {
   const [conflictOpen, setConflictOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settings, setSettings] = useState<AppSettings>({
-    autoUpdateEnabled: true,
+    autoUpdateEnabled: false,
     appVersion: '0.1.1'
   })
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })

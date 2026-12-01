@@ -22,7 +22,7 @@ export async function loadSettings(): Promise<AppSettings> {
   }
 
   return {
-    autoUpdateEnabled: stored.autoUpdateEnabled ?? true,
+    autoUpdateEnabled: stored.autoUpdateEnabled ?? false,
     appVersion: app.getVersion()
   }
 }

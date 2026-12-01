@@ -21,8 +21,19 @@ import type {
 
 export function registerIpcHandlers(
   getMainWindow: () => BrowserWindow | null,
-  onBeforeInstall: () => void
+  onBeforeInstall: () => void,
+  consumePendingOpenFile: () => string | null
 ): void {
+  const openFileWithTree = async (filePath: string): Promise<OpenFileResponse> => {
+    const rootDir = path.dirname(filePath)
+    const [result, tree] = await Promise.all([
+      readDocument(filePath),
+      buildMarkdownTree(rootDir)
+    ])
+    await recordRecentFolder(rootDir)
+    return { rootDir, tree, result }
+  }
+
   ipcMain.handle('dialog:openFile', async (): Promise<OpenFileResponse | null> => {
     const win = getMainWindow()
     const options: Electron.OpenDialogOptions = {
@@ -35,16 +46,15 @@ export function registerIpcHandlers(
       : await dialog.showOpenDialog(options)
 
     if (canceled || filePaths.length === 0) return null
+    return openFileWithTree(filePaths[0])
+  })
 
-    const filePath = filePaths[0]
-    const rootDir = path.dirname(filePath)
-    const [result, tree] = await Promise.all([
-      readDocument(filePath),
-      buildMarkdownTree(rootDir)
-    ])
-    await recordRecentFolder(rootDir)
+  ipcMain.handle('file:openByPath', async (_event, filePath: string): Promise<OpenFileResponse> => {
+    return openFileWithTree(filePath)
+  })
 
-    return { rootDir, tree, result }
+  ipcMain.handle('app:consumePendingOpenFile', () => {
+    return consumePendingOpenFile()
   })
 
   ipcMain.handle('dialog:openFolder', async (): Promise<OpenFolderResponse | null> => {

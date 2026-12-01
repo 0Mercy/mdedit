@@ -95,7 +95,10 @@ export interface UpdateStatus {
 
 export interface MdeditApi {
   openFileDialog: () => Promise<OpenFileResponse | null>
+  openFileByPath: (filePath: string) => Promise<OpenFileResponse>
   openFolderDialog: () => Promise<OpenFolderResponse | null>
+  consumePendingOpenFile: () => Promise<string | null>
+  onOpenFileFromOs: (callback: (filePath: string) => void) => () => void
   readFile: (filePath: string) => Promise<ReadDocumentResult>
   saveFile: (req: SaveDocumentRequest) => Promise<SaveDocumentResult>
   readTree: (rootDir: string) => Promise<FileTreeNode[]>

@@ -14,6 +14,7 @@ import { Toolbar } from './components/Toolbar'
 
 type PendingAction =
   | { type: 'open-file' }
+  | { type: 'open-os-file'; filePath: string }
   | { type: 'open-folder' }
   | { type: 'open-recent-folder'; dirPath: string }
   | { type: 'select-file'; filePath: string }
@@ -192,6 +193,19 @@ export function App() {
         return
       }
 
+      if (action.type === 'open-os-file') {
+        const res = await window.api.openFileByPath(action.filePath)
+        setRootDir(res.rootDir)
+        setTree(res.tree)
+        void window.api.getSettings().then(setSettings)
+        if (res.result.ok) {
+          applyDocument(res.result.document)
+        } else {
+          showToast(res.result.message, 'error')
+        }
+        return
+      }
+
       if (action.type === 'open-folder') {
         const res = await window.api.openFolderDialog()
         if (!res) return
@@ -329,6 +343,18 @@ export function App() {
       }
     })
   }, [showToast])
+
+  // Open file passed from OS (file association / double-click)
+  useEffect(() => {
+    void window.api.consumePendingOpenFile().then((filePath) => {
+      if (filePath) {
+        requestAction({ type: 'open-os-file', filePath })
+      }
+    })
+    return window.api.onOpenFileFromOs((filePath) => {
+      requestAction({ type: 'open-os-file', filePath })
+    })
+  }, [requestAction])
 
   const handleToggleAutoUpdate = async (enabled: boolean) => {
     const updated = await window.api.setAutoUpdate(enabled)

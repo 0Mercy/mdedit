@@ -3,7 +3,14 @@ import type { MdeditApi, SaveDocumentRequest, UpdateStatus } from '../shared/typ
 
 const api: MdeditApi = {
   openFileDialog: () => ipcRenderer.invoke('dialog:openFile'),
+  openFileByPath: (filePath: string) => ipcRenderer.invoke('file:openByPath', filePath),
   openFolderDialog: () => ipcRenderer.invoke('dialog:openFolder'),
+  consumePendingOpenFile: () => ipcRenderer.invoke('app:consumePendingOpenFile'),
+  onOpenFileFromOs: (callback: (filePath: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, filePath: string) => callback(filePath)
+    ipcRenderer.on('app:open-file-from-os', listener)
+    return () => ipcRenderer.removeListener('app:open-file-from-os', listener)
+  },
   readFile: (filePath: string) => ipcRenderer.invoke('file:read', filePath),
   saveFile: (req: SaveDocumentRequest) => ipcRenderer.invoke('file:save', req),
   readTree: (rootDir: string) => ipcRenderer.invoke('tree:read', rootDir),

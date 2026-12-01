@@ -11,6 +11,15 @@ files:
   - out/**/*
   - package.json
   - build/icon.png
+fileAssociations:
+  - ext: md
+    name: Markdown Document
+    description: Markdown Document
+    role: Editor
+  - ext: markdown
+    name: Markdown Document
+    description: Markdown Document
+    role: Editor
 win:
   icon: build/icon.ico
   target:

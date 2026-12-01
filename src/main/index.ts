@@ -4,6 +4,7 @@ import path from 'path'
 import { pathToFileURL } from 'url'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc/handlers'
+import { isMarkdownFilename } from './services/fileService'
 import { checkForUpdatesOnStartup, initUpdater } from './services/updaterService'
 
 protocol.registerSchemesAsPrivileged([
@@ -20,6 +21,60 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null
 let forceClose = false
+let pendingOpenFilePath: string | null = extractMarkdownPathFromArgv(process.argv)
+
+function extractMarkdownPathFromArgv(argv: string[]): string | null {
+  for (const arg of argv.slice(1)) {
+    if (!arg || arg.startsWith('-')) continue
+    if (isMarkdownFilename(arg)) {
+      return path.resolve(arg)
+    }
+  }
+  return null
+}
+
+function handleIncomingOsFile(filePath: string): void {
+  const resolved = path.resolve(filePath)
+  if (!isMarkdownFilename(resolved)) return
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+    if (mainWindow.webContents.isLoading()) {
+      pendingOpenFilePath = resolved
+    } else {
+      mainWindow.webContents.send('app:open-file-from-os', resolved)
+    }
+    return
+  }
+
+  pendingOpenFilePath = resolved
+  if (app.isReady() && BrowserWindow.getAllWindows().length === 0) {
+    forceClose = false
+    createWindow()
+  }
+}
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) {
+  app.quit()
+}
+
+app.on('second-instance', (_event, commandLine) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  }
+  const filePath = extractMarkdownPathFromArgv(commandLine)
+  if (filePath) {
+    handleIncomingOsFile(filePath)
+  }
+})
+
+app.on('open-file', (event, filePath) => {
+  event.preventDefault()
+  handleIncomingOsFile(filePath)
+})
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -70,7 +125,8 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(() => {
+if (gotSingleInstanceLock) {
+  app.whenReady().then(() => {
   electronApp.setAppUserModelId('com.mdedit.app')
 
   app.on('browser-window-created', (_, window) => {
@@ -120,19 +176,25 @@ app.whenReady().then(() => {
     () => mainWindow,
     () => {
       forceClose = true
+    },
+    () => {
+      const target = pendingOpenFilePath
+      pendingOpenFilePath = null
+      return target
     }
   )
   initUpdater(() => mainWindow)
   createWindow()
   void checkForUpdatesOnStartup()
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      forceClose = false
-      createWindow()
-    }
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        forceClose = false
+        createWindow()
+      }
+    })
   })
-})
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

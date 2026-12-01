@@ -1,10 +1,11 @@
-import { app, BrowserWindow, ipcMain, Menu, net, protocol } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, net, protocol, screen } from 'electron'
 import { promises as fs } from 'fs'
 import path from 'path'
 import { pathToFileURL } from 'url'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc/handlers'
 import { isMarkdownFilename } from './services/fileService'
+import { loadWindowBounds, saveWindowBounds } from './services/settingsService'
 import { checkForUpdatesOnStartup, initUpdater } from './services/updaterService'
 
 protocol.registerSchemesAsPrivileged([
@@ -76,10 +77,25 @@ app.on('open-file', (event, filePath) => {
   handleIncomingOsFile(filePath)
 })
 
-function createWindow(): void {
+function isBoundsVisible(x: number, y: number, width: number, height: number): boolean {
+  return screen.getAllDisplays().some((d) => {
+    const b = d.workArea
+    return x + width > b.x + 40 && x < b.x + b.width - 40 && y + height > b.y + 40 && y < b.y + b.height - 40
+  })
+}
+
+async function createWindow(): Promise<void> {
+  const savedBounds = await loadWindowBounds()
+  const hasValidPos =
+    savedBounds.x !== undefined &&
+    savedBounds.y !== undefined &&
+    isBoundsVisible(savedBounds.x, savedBounds.y, savedBounds.width, savedBounds.height)
+
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
+    width: savedBounds.width,
+    height: savedBounds.height,
+    x: hasValidPos ? savedBounds.x : undefined,
+    y: hasValidPos ? savedBounds.y : undefined,
     minWidth: 760,
     minHeight: 520,
     show: false,
@@ -99,11 +115,38 @@ function createWindow(): void {
     Menu.setApplicationMenu(null)
   }
 
+  let boundsTimer: ReturnType<typeof setTimeout> | null = null
+  const persistCurrentBounds = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    const isMaximized = mainWindow.isMaximized()
+    const rect = isMaximized ? mainWindow.getNormalBounds() : mainWindow.getBounds()
+    void saveWindowBounds({
+      width: rect.width,
+      height: rect.height,
+      x: rect.x,
+      y: rect.y,
+      isMaximized
+    })
+  }
+  const scheduleSaveBounds = () => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(persistCurrentBounds, 300)
+  }
+
+  mainWindow.on('resize', scheduleSaveBounds)
+  mainWindow.on('move', scheduleSaveBounds)
+  mainWindow.on('maximize', scheduleSaveBounds)
+  mainWindow.on('unmaximize', scheduleSaveBounds)
+
   mainWindow.on('ready-to-show', () => {
+    if (savedBounds.isMaximized) {
+      mainWindow?.maximize()
+    }
     mainWindow?.show()
   })
 
   mainWindow.on('close', (event) => {
+    persistCurrentBounds()
     if (forceClose) return
     event.preventDefault()
     mainWindow?.webContents.send('app:close-requested')
@@ -184,13 +227,13 @@ if (gotSingleInstanceLock) {
     }
   )
   initUpdater(() => mainWindow)
-  createWindow()
+  void createWindow()
   void checkForUpdatesOnStartup()
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
         forceClose = false
-        createWindow()
+        void createWindow()
       }
     })
   })

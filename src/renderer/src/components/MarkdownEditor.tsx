@@ -1,5 +1,6 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { EditorState } from '@codemirror/state'
 import { EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
 import { useEffect, useRef, type MutableRefObject } from 'react'
@@ -80,8 +81,10 @@ export function MarkdownEditor({
       extensions: [
         lineNumbers(),
         highlightActiveLine(),
+        highlightSelectionMatches(),
+        search({ top: true }),
         history(),
-        keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
         markdown(),
         EditorView.lineWrapping,
         lightEditorTheme,

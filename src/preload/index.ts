@@ -1,10 +1,12 @@
-import { contextBridge, ipcRenderer } from 'electron'
-import type { MdeditApi, SaveDocumentRequest, UpdateStatus } from '../shared/types'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { MdeditApi, SaveDocumentRequest, UiState, UpdateStatus } from '../shared/types'
 
 const api: MdeditApi = {
   openFileDialog: () => ipcRenderer.invoke('dialog:openFile'),
   openFileByPath: (filePath: string) => ipcRenderer.invoke('file:openByPath', filePath),
   openFolderDialog: () => ipcRenderer.invoke('dialog:openFolder'),
+  openDroppedPath: (targetPath: string) => ipcRenderer.invoke('app:openDroppedPath', targetPath),
+  getPathForDroppedFile: (file: File) => webUtils.getPathForFile(file),
   consumePendingOpenFile: () => ipcRenderer.invoke('app:consumePendingOpenFile'),
   onOpenFileFromOs: (callback: (filePath: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, filePath: string) => callback(filePath)
@@ -13,6 +15,12 @@ const api: MdeditApi = {
   },
   readFile: (filePath: string) => ipcRenderer.invoke('file:read', filePath),
   saveFile: (req: SaveDocumentRequest) => ipcRenderer.invoke('file:save', req),
+  createMarkdownFile: (dirPath: string, fileName: string) =>
+    ipcRenderer.invoke('file:create', dirPath, fileName),
+  renameMarkdownFile: (oldPath: string, newName: string, rootDir: string) =>
+    ipcRenderer.invoke('file:rename', oldPath, newName, rootDir),
+  deleteMarkdownFile: (filePath: string, rootDir: string) =>
+    ipcRenderer.invoke('file:delete', filePath, rootDir),
   readTree: (rootDir: string) => ipcRenderer.invoke('tree:read', rootDir),
   openRelativeLink: (currentFilePath: string, href: string, currentRootDir: string | null) =>
     ipcRenderer.invoke('link:openRelative', currentFilePath, href, currentRootDir),
@@ -28,6 +36,9 @@ const api: MdeditApi = {
   },
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setAutoUpdate: (enabled: boolean) => ipcRenderer.invoke('settings:setAutoUpdate', enabled),
+  setOutlineDefaultOpen: (enabled: boolean) =>
+    ipcRenderer.invoke('settings:setOutlineDefaultOpen', enabled),
+  saveUiState: (partial: Partial<UiState>) => ipcRenderer.invoke('settings:saveUiState', partial),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
   onUpdateStatus: (callback: (status: UpdateStatus) => void) => {

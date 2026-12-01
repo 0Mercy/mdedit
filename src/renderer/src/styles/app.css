@@ -230,19 +230,72 @@ body,
 
 .sidebar-header {
   height: 36px;
-  padding: 0 12px;
+  padding: 0 8px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   border-bottom: 1px solid var(--border-light);
 }
 
-.sidebar-title {
-  font-size: 12px;
-  font-weight: 600;
+.sidebar-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sidebar-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
   color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.sidebar-tab:hover {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+}
+
+.sidebar-tab.is-active {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+  font-weight: 600;
+}
+
+.sidebar-tab-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sidebar-action-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
 }
 
 .sidebar-body {
@@ -972,4 +1025,158 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* File tree hover actions & Outline */
+.tree-file-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.tree-file-item .tree-file {
+  padding-right: 46px;
+}
+
+.tree-file-actions {
+  position: absolute;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.tree-file-item:hover .tree-file-actions {
+  opacity: 1;
+}
+
+.tree-file-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--text-secondary);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.tree-file-action-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.tree-file-action-btn.danger:hover {
+  background: #fee2e2;
+  color: var(--danger);
+}
+
+.outline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.outline-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding-right: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.outline-row:hover {
+  background: var(--bg-subtle);
+}
+
+.outline-level {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  width: 18px;
+}
+
+.outline-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Modal input & Drop overlay */
+.modal-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  color: var(--text-primary);
+  background: #fafafa;
+  outline: none;
+}
+
+.modal-input:focus {
+  border-color: #94a3b8;
+  background: #ffffff;
+}
+
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(245, 245, 247, 0.78);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 120;
+  pointer-events: none;
+}
+
+.drop-overlay-card {
+  padding: 18px 28px;
+  border: 2px dashed #94a3b8;
+  border-radius: var(--radius-lg);
+  background: #ffffff;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 500;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1);
+}
+
+/* CodeMirror Search Panel */
+.cm-panel.cm-search {
+  background: #f8f8fa !important;
+  border-bottom: 1px solid var(--border-light);
+  padding: 6px 12px !important;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  font-size: 12.5px;
+}
+
+.cm-panel.cm-search input,
+.cm-panel.cm-search button {
+  border-radius: 5px;
+  border: 1px solid var(--border-light);
+  background: #ffffff;
+  color: var(--text-primary);
+  padding: 3px 7px;
+  font-size: 12px;
+}
+
+.cm-panel.cm-search button:hover {
+  background: var(--bg-hover);
 }

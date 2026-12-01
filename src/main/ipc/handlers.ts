@@ -1,22 +1,35 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { promises as fs } from 'fs'
 import path from 'path'
-import { isMarkdownFilename, readDocument, saveDocument } from '../services/fileService'
+import {
+  createMarkdownFile,
+  isMarkdownFilename,
+  readDocument,
+  renameMarkdownFile,
+  saveDocument
+} from '../services/fileService'
 import {
   clearRecentFolders,
   loadSettings,
   recordRecentFolder,
   removeRecentFolder,
-  updateAutoUpdateSetting
+  saveUiStateSetting,
+  updateAutoUpdateSetting,
+  updateOutlineDefaultOpenSetting
 } from '../services/settingsService'
 import { buildMarkdownTree, isPathInsideRoot } from '../services/treeService'
 import { checkForUpdatesManually, quitAndInstallUpdate } from '../services/updaterService'
 import type {
+  DeleteFileResponse,
+  FileMutationResponse,
+  OpenDroppedResponse,
   OpenFileResponse,
   OpenFolderResponse,
   OpenLinkResponse,
   OpenRecentFolderResponse,
-  SaveDocumentRequest
+  RenameFileResponse,
+  SaveDocumentRequest,
+  UiState
 } from '../../shared/types'
 
 export function registerIpcHandlers(
@@ -203,5 +216,86 @@ export function registerIpcHandlers(
 
   ipcMain.handle('recent:clearFolders', async () => {
     return clearRecentFolders()
+  })
+
+  ipcMain.handle(
+    'file:create',
+    async (_event, dirPath: string, fileName: string): Promise<FileMutationResponse> => {
+      const created = await createMarkdownFile(dirPath, fileName)
+      if (!created.ok) {
+        return { ok: false, message: created.message }
+      }
+      const tree = await buildMarkdownTree(dirPath)
+      return { ok: true, document: created.document, tree }
+    }
+  )
+
+  ipcMain.handle(
+    'file:rename',
+    async (_event, oldPath: string, newName: string, rootDir: string): Promise<RenameFileResponse> => {
+      const renamed = await renameMarkdownFile(oldPath, newName)
+      if (!renamed.ok) {
+        return { ok: false, message: renamed.message }
+      }
+      const tree = await buildMarkdownTree(rootDir)
+      return {
+        ok: true,
+        oldPath,
+        newPath: renamed.newPath,
+        newName: renamed.newName,
+        tree
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'file:delete',
+    async (_event, filePath: string, rootDir: string): Promise<DeleteFileResponse> => {
+      try {
+        await shell.trashItem(filePath)
+        const tree = await buildMarkdownTree(rootDir)
+        return { ok: true, deletedPath: filePath, tree }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        return { ok: false, message: `删除文件失败：${msg}` }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'app:openDroppedPath',
+    async (_event, targetPath: string): Promise<OpenDroppedResponse> => {
+      try {
+        const stat = await fs.stat(targetPath)
+        if (stat.isDirectory()) {
+          const tree = await buildMarkdownTree(targetPath)
+          const recentFolders = await recordRecentFolder(targetPath)
+          return { ok: true, kind: 'folder', rootDir: targetPath, tree, recentFolders }
+        }
+        if (stat.isFile()) {
+          if (!isMarkdownFilename(targetPath)) {
+            return { ok: false, message: '仅支持拖放打开 .md / .markdown 文件或文件夹' }
+          }
+          const rootDir = path.dirname(targetPath)
+          const [result, tree, recentFolders] = await Promise.all([
+            readDocument(targetPath),
+            buildMarkdownTree(rootDir),
+            recordRecentFolder(rootDir)
+          ])
+          return { ok: true, kind: 'file', rootDir, tree, result, recentFolders }
+        }
+        return { ok: false, message: '不支持的拖放目标' }
+      } catch {
+        return { ok: false, message: '无法读取拖放的文件或目录' }
+      }
+    }
+  )
+
+  ipcMain.handle('settings:setOutlineDefaultOpen', async (_event, enabled: boolean) => {
+    return updateOutlineDefaultOpenSetting(enabled)
+  })
+
+  ipcMain.handle('settings:saveUiState', async (_event, partial: Partial<UiState>) => {
+    await saveUiStateSetting(partial)
   })
 }

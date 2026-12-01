@@ -1,16 +1,36 @@
-import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, History, X } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  FilePlus,
+  FileText,
+  Folder,
+  FolderOpen,
+  History,
+  ListTree,
+  Pencil,
+  Trash2,
+  X
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { FileTreeNode } from '../../../shared/types'
+import type { FileTreeNode, SidebarTab } from '../../../shared/types'
+import type { OutlineItem } from '../utils/outline'
 
 interface FileTreeProps {
   rootDir: string | null
   tree: FileTreeNode[]
   activeFilePath: string | null
   onSelectFile: (filePath: string) => void
+  onRequestNewFile: () => void
+  onRequestRenameFile: (filePath: string, currentName: string) => void
+  onRequestDeleteFile: (filePath: string, fileName: string) => void
   recentFolders: string[]
   onOpenRecentFolder: (dirPath: string) => void
   onRemoveRecentFolder: (dirPath: string) => void
   onClearRecentFolders: () => void
+  sidebarTab: SidebarTab
+  onChangeSidebarTab: (tab: SidebarTab) => void
+  outlineItems: OutlineItem[]
+  onSelectOutlineLine: (line: number) => void
 }
 
 function getBaseName(dirPath: string): string {
@@ -41,10 +61,17 @@ export function FileTree({
   tree,
   activeFilePath,
   onSelectFile,
+  onRequestNewFile,
+  onRequestRenameFile,
+  onRequestDeleteFile,
   recentFolders,
   onOpenRecentFolder,
   onRemoveRecentFolder,
-  onClearRecentFolders
+  onClearRecentFolders,
+  sidebarTab,
+  onChangeSidebarTab,
+  outlineItems,
+  onSelectOutlineLine
 }: FileTreeProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
@@ -74,85 +101,161 @@ export function FileTree({
     })
   }
 
+  const minOutlineLevel =
+    outlineItems.length > 0 ? Math.min(...outlineItems.map((i) => i.level)) : 1
+
   return (
     <aside className="sidebar">
       <div className="sidebar-header">
-        <span className="sidebar-title" title={rootDir ?? undefined}>
-          {rootDir ? getBaseName(rootDir) : '目录'}
-        </span>
-      </div>
+        <div className="sidebar-tabs" role="tablist" aria-label="侧边栏视图">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sidebarTab === 'files'}
+            className={`sidebar-tab ${sidebarTab === 'files' ? 'is-active' : ''}`}
+            onClick={() => onChangeSidebarTab('files')}
+          >
+            <Folder size={13} />
+            <span className="sidebar-tab-label" title={rootDir ?? undefined}>
+              {rootDir ? getBaseName(rootDir) : '目录'}
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sidebarTab === 'outline'}
+            className={`sidebar-tab ${sidebarTab === 'outline' ? 'is-active' : ''}`}
+            onClick={() => onChangeSidebarTab('outline')}
+          >
+            <ListTree size={13} />
+            <span>大纲</span>
+          </button>
+        </div>
 
-      <div className="sidebar-body">
-        {!rootDir ? (
-          <div className="sidebar-empty">
-            <p>尚未打开文件或文件夹</p>
-            <p className="sidebar-hint">点击上方“打开文件”或“打开文件夹”开始浏览本地 Markdown 文档。</p>
-          </div>
-        ) : tree.length === 0 ? (
-          <div className="sidebar-empty">
-            <p>当前目录下没有 Markdown 文件</p>
-          </div>
-        ) : (
-          <ul className="tree-list" role="tree">
-            {tree.map((node) => (
-              <TreeNodeItem
-                key={node.path}
-                node={node}
-                depth={0}
-                expanded={expanded}
-                activeFilePath={activeFilePath}
-                onToggleDir={toggleDir}
-                onSelectFile={onSelectFile}
-              />
-            ))}
-          </ul>
+        {sidebarTab === 'files' && rootDir && (
+          <button
+            type="button"
+            className="sidebar-action-btn"
+            onClick={onRequestNewFile}
+            title="新建 Markdown 文件"
+            aria-label="新建 Markdown 文件"
+          >
+            <FilePlus size={14} />
+          </button>
         )}
       </div>
 
-      {recentFolders.length > 0 && (
-        <div className="recent-section">
-          <div className="recent-header">
-            <span className="recent-title">
-              <History size={12} />
-              <span>最近目录</span>
-            </span>
-            <button
-              type="button"
-              className="recent-clear-btn"
-              onClick={onClearRecentFolders}
-              title="清空最近目录"
-            >
-              清空
-            </button>
-          </div>
-          <ul className="recent-list">
-            {recentFolders.map((dir) => {
-              const isCurrent = dir === rootDir
-              return (
-                <li key={dir} className="recent-item">
+      {sidebarTab === 'outline' ? (
+        <div className="sidebar-body">
+          {!activeFilePath ? (
+            <div className="sidebar-empty">
+              <p>尚未打开文档</p>
+              <p className="sidebar-hint">打开 Markdown 文件后可在此查看标题大纲。</p>
+            </div>
+          ) : outlineItems.length === 0 ? (
+            <div className="sidebar-empty">
+              <p>当前文档暂无标题</p>
+              <p className="sidebar-hint">使用 #、## 等标题语法后会自动生成大纲。</p>
+            </div>
+          ) : (
+            <ul className="outline-list">
+              {outlineItems.map((item, idx) => (
+                <li key={`${item.line}-${idx}`}>
                   <button
                     type="button"
-                    className={`recent-row ${isCurrent ? 'is-current' : ''}`}
-                    onClick={() => onOpenRecentFolder(dir)}
-                    title={dir}
+                    className="outline-row"
+                    style={{ paddingLeft: 10 + (item.level - minOutlineLevel) * 14 }}
+                    onClick={() => onSelectOutlineLine(item.line)}
+                    title={`第 ${item.line} 行：${item.text}`}
                   >
-                    <Folder size={13} className="tree-icon" />
-                    <span className="recent-name">{getBaseName(dir)}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="recent-remove-btn"
-                    onClick={() => onRemoveRecentFolder(dir)}
-                    title="从历史中移除"
-                    aria-label={`移除 ${getBaseName(dir)}`}
-                  >
-                    <X size={12} />
+                    <span className="outline-level">H{item.level}</span>
+                    <span className="outline-label">{item.text}</span>
                   </button>
                 </li>
-              )
-            })}
-          </ul>
+              ))}
+            </ul>
+          )}
         </div>
+      ) : (
+        <>
+          <div className="sidebar-body">
+            {!rootDir ? (
+              <div className="sidebar-empty">
+                <p>尚未打开文件或文件夹</p>
+                <p className="sidebar-hint">
+                  点击上方“打开文件”或“打开文件夹”，或直接将文件拖入窗口。
+                </p>
+              </div>
+            ) : tree.length === 0 ? (
+              <div className="sidebar-empty">
+                <p>当前目录下没有 Markdown 文件</p>
+                <p className="sidebar-hint">点击右上角 + 可新建一个 Markdown 文档。</p>
+              </div>
+            ) : (
+              <ul className="tree-list" role="tree">
+                {tree.map((node) => (
+                  <TreeNodeItem
+                    key={node.path}
+                    node={node}
+                    depth={0}
+                    expanded={expanded}
+                    activeFilePath={activeFilePath}
+                    onToggleDir={toggleDir}
+                    onSelectFile={onSelectFile}
+                    onRequestRenameFile={onRequestRenameFile}
+                    onRequestDeleteFile={onRequestDeleteFile}
+                  />
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {recentFolders.length > 0 && (
+            <div className="recent-section">
+              <div className="recent-header">
+                <span className="recent-title">
+                  <History size={12} />
+                  <span>最近目录</span>
+                </span>
+                <button
+                  type="button"
+                  className="recent-clear-btn"
+                  onClick={onClearRecentFolders}
+                  title="清空最近目录"
+                >
+                  清空
+                </button>
+              </div>
+              <ul className="recent-list">
+                {recentFolders.map((dir) => {
+                  const isCurrent = dir === rootDir
+                  return (
+                    <li key={dir} className="recent-item">
+                      <button
+                        type="button"
+                        className={`recent-row ${isCurrent ? 'is-current' : ''}`}
+                        onClick={() => onOpenRecentFolder(dir)}
+                        title={dir}
+                      >
+                        <Folder size={13} className="tree-icon" />
+                        <span className="recent-name">{getBaseName(dir)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="recent-remove-btn"
+                        onClick={() => onRemoveRecentFolder(dir)}
+                        title="从历史中移除"
+                        aria-label={`移除 ${getBaseName(dir)}`}
+                      >
+                        <X size={12} />
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
+        </>
       )}
     </aside>
   )
@@ -165,6 +268,8 @@ interface TreeNodeItemProps {
   activeFilePath: string | null
   onToggleDir: (dirPath: string) => void
   onSelectFile: (filePath: string) => void
+  onRequestRenameFile: (filePath: string, currentName: string) => void
+  onRequestDeleteFile: (filePath: string, fileName: string) => void
 }
 
 function TreeNodeItem({
@@ -173,7 +278,9 @@ function TreeNodeItem({
   expanded,
   activeFilePath,
   onToggleDir,
-  onSelectFile
+  onSelectFile,
+  onRequestRenameFile,
+  onRequestDeleteFile
 }: TreeNodeItemProps) {
   const paddingLeft = 10 + depth * 14
 
@@ -208,6 +315,8 @@ function TreeNodeItem({
                 activeFilePath={activeFilePath}
                 onToggleDir={onToggleDir}
                 onSelectFile={onSelectFile}
+                onRequestRenameFile={onRequestRenameFile}
+                onRequestDeleteFile={onRequestDeleteFile}
               />
             ))}
           </ul>
@@ -218,7 +327,7 @@ function TreeNodeItem({
 
   const isActive = node.path === activeFilePath
   return (
-    <li role="treeitem" aria-selected={isActive}>
+    <li role="treeitem" aria-selected={isActive} className="tree-file-item">
       <button
         type="button"
         className={`tree-row tree-file ${isActive ? 'is-active' : ''}`}
@@ -231,6 +340,33 @@ function TreeNodeItem({
         </span>
         <span className="tree-label">{node.name}</span>
       </button>
+
+      <span className="tree-file-actions">
+        <button
+          type="button"
+          className="tree-file-action-btn"
+          onClick={(e) => {
+            e.stopPropagation()
+            onRequestRenameFile(node.path, node.name)
+          }}
+          title="重命名"
+          aria-label={`重命名 ${node.name}`}
+        >
+          <Pencil size={12} />
+        </button>
+        <button
+          type="button"
+          className="tree-file-action-btn danger"
+          onClick={(e) => {
+            e.stopPropagation()
+            onRequestDeleteFile(node.path, node.name)
+          }}
+          title="删除（移至回收站）"
+          aria-label={`删除 ${node.name}`}
+        >
+          <Trash2 size={12} />
+        </button>
+      </span>
     </li>
   )
 }

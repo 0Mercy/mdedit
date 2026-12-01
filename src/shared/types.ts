@@ -1,5 +1,7 @@
 export type ViewMode = 'split' | 'editor' | 'preview'
 
+export type SidebarTab = 'files' | 'outline'
+
 export type LineEnding = 'lf' | 'crlf'
 
 export interface FileTreeNode {
@@ -67,15 +69,47 @@ export type OpenLinkResponse =
 
 export type UnsavedPromptChoice = 'save' | 'discard' | 'cancel'
 
+export interface UiState {
+  sidebarOpen: boolean
+  viewMode: ViewMode
+  splitRatio: number
+}
+
 export interface AppSettings {
   autoUpdateEnabled: boolean
+  outlineDefaultOpen: boolean
   appVersion: string
   recentFolders: string[]
+  uiState: UiState
 }
 
 export type OpenRecentFolderResponse =
   | { ok: true; rootDir: string; tree: FileTreeNode[]; recentFolders: string[] }
   | { ok: false; message: string; recentFolders: string[] }
+
+export type FileMutationResponse =
+  | { ok: true; document: OpenedDocument; tree: FileTreeNode[] }
+  | { ok: false; message: string }
+
+export type RenameFileResponse =
+  | { ok: true; oldPath: string; newPath: string; newName: string; tree: FileTreeNode[] }
+  | { ok: false; message: string }
+
+export type DeleteFileResponse =
+  | { ok: true; deletedPath: string; tree: FileTreeNode[] }
+  | { ok: false; message: string }
+
+export type OpenDroppedResponse =
+  | { ok: true; kind: 'folder'; rootDir: string; tree: FileTreeNode[]; recentFolders: string[] }
+  | {
+      ok: true
+      kind: 'file'
+      rootDir: string
+      tree: FileTreeNode[]
+      result: ReadDocumentResult
+      recentFolders: string[]
+    }
+  | { ok: false; message: string }
 
 export type UpdateState =
   | 'idle'
@@ -97,10 +131,19 @@ export interface MdeditApi {
   openFileDialog: () => Promise<OpenFileResponse | null>
   openFileByPath: (filePath: string) => Promise<OpenFileResponse>
   openFolderDialog: () => Promise<OpenFolderResponse | null>
+  openDroppedPath: (targetPath: string) => Promise<OpenDroppedResponse>
+  getPathForDroppedFile: (file: File) => string
   consumePendingOpenFile: () => Promise<string | null>
   onOpenFileFromOs: (callback: (filePath: string) => void) => () => void
   readFile: (filePath: string) => Promise<ReadDocumentResult>
   saveFile: (req: SaveDocumentRequest) => Promise<SaveDocumentResult>
+  createMarkdownFile: (dirPath: string, fileName: string) => Promise<FileMutationResponse>
+  renameMarkdownFile: (
+    oldPath: string,
+    newName: string,
+    rootDir: string
+  ) => Promise<RenameFileResponse>
+  deleteMarkdownFile: (filePath: string, rootDir: string) => Promise<DeleteFileResponse>
   readTree: (rootDir: string) => Promise<FileTreeNode[]>
   openRelativeLink: (
     currentFilePath: string,
@@ -115,6 +158,8 @@ export interface MdeditApi {
   onCloseRequested: (callback: () => void) => () => void
   getSettings: () => Promise<AppSettings>
   setAutoUpdate: (enabled: boolean) => Promise<AppSettings>
+  setOutlineDefaultOpen: (enabled: boolean) => Promise<AppSettings>
+  saveUiState: (partial: Partial<UiState>) => Promise<void>
   checkForUpdates: () => Promise<void>
   installUpdate: () => Promise<void>
   onUpdateStatus: (callback: (status: UpdateStatus) => void) => () => void

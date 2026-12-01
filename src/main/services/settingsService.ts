@@ -1,13 +1,30 @@
 import { app } from 'electron'
 import { promises as fs } from 'fs'
 import path from 'path'
-import type { AppSettings } from '../../shared/types'
+import type { AppSettings, UiState, ViewMode } from '../../shared/types'
 
 const MAX_RECENT_FOLDERS = 10
 
+export interface WindowBounds {
+  width: number
+  height: number
+  x?: number
+  y?: number
+  isMaximized?: boolean
+}
+
 interface StoredSettings {
   autoUpdateEnabled?: boolean
+  outlineDefaultOpen?: boolean
   recentFolders?: string[]
+  uiState?: Partial<UiState>
+  windowBounds?: WindowBounds
+}
+
+const DEFAULT_UI_STATE: UiState = {
+  sidebarOpen: true,
+  viewMode: 'split',
+  splitRatio: 0.5
 }
 
 function getSettingsPath(): string {
@@ -45,25 +62,75 @@ function normalizeRecentList(list: unknown): string[] {
   return result
 }
 
-export async function loadSettings(): Promise<AppSettings> {
-  const stored = await readStoredSettings()
+function normalizeUiState(raw: Partial<UiState> | undefined): UiState {
+  const viewMode: ViewMode =
+    raw?.viewMode === 'editor' || raw?.viewMode === 'preview' || raw?.viewMode === 'split'
+      ? raw.viewMode
+      : DEFAULT_UI_STATE.viewMode
+
+  const splitRatio =
+    typeof raw?.splitRatio === 'number' && Number.isFinite(raw.splitRatio)
+      ? Math.min(0.8, Math.max(0.2, raw.splitRatio))
+      : DEFAULT_UI_STATE.splitRatio
+
+  return {
+    sidebarOpen: typeof raw?.sidebarOpen === 'boolean' ? raw.sidebarOpen : DEFAULT_UI_STATE.sidebarOpen,
+    viewMode,
+    splitRatio
+  }
+}
+
+function toAppSettings(stored: StoredSettings): AppSettings {
   return {
     autoUpdateEnabled: stored.autoUpdateEnabled ?? false,
+    outlineDefaultOpen: stored.outlineDefaultOpen ?? false,
     appVersion: app.getVersion(),
-    recentFolders: normalizeRecentList(stored.recentFolders)
+    recentFolders: normalizeRecentList(stored.recentFolders),
+    uiState: normalizeUiState(stored.uiState)
   }
+}
+
+export async function loadSettings(): Promise<AppSettings> {
+  const stored = await readStoredSettings()
+  return toAppSettings(stored)
 }
 
 export async function updateAutoUpdateSetting(enabled: boolean): Promise<AppSettings> {
   const stored = await readStoredSettings()
   stored.autoUpdateEnabled = enabled
   await writeStoredSettings(stored)
+  return toAppSettings(stored)
+}
 
+export async function updateOutlineDefaultOpenSetting(enabled: boolean): Promise<AppSettings> {
+  const stored = await readStoredSettings()
+  stored.outlineDefaultOpen = enabled
+  await writeStoredSettings(stored)
+  return toAppSettings(stored)
+}
+
+export async function saveUiStateSetting(partial: Partial<UiState>): Promise<void> {
+  const stored = await readStoredSettings()
+  stored.uiState = normalizeUiState({ ...stored.uiState, ...partial })
+  await writeStoredSettings(stored)
+}
+
+export async function loadWindowBounds(): Promise<WindowBounds> {
+  const stored = await readStoredSettings()
+  const b = stored.windowBounds
   return {
-    autoUpdateEnabled: enabled,
-    appVersion: app.getVersion(),
-    recentFolders: normalizeRecentList(stored.recentFolders)
+    width: typeof b?.width === 'number' && b.width >= 760 ? b.width : 1200,
+    height: typeof b?.height === 'number' && b.height >= 520 ? b.height : 800,
+    x: typeof b?.x === 'number' ? b.x : undefined,
+    y: typeof b?.y === 'number' ? b.y : undefined,
+    isMaximized: Boolean(b?.isMaximized)
   }
+}
+
+export async function saveWindowBounds(bounds: WindowBounds): Promise<void> {
+  const stored = await readStoredSettings()
+  stored.windowBounds = bounds
+  await writeStoredSettings(stored)
 }
 
 export async function recordRecentFolder(dirPath: string): Promise<string[]> {

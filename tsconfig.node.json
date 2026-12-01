@@ -22,6 +22,7 @@
     "src/preload/**/*",
     "src/shared/**/*",
     "src/renderer/src/utils/markdownEdit.ts",
+    "src/renderer/src/utils/outline.ts",
     "src/renderer/src/utils/__tests__/**/*"
   ]
 }

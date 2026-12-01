@@ -156,3 +156,65 @@ export async function saveDocument(req: SaveDocumentRequest): Promise<SaveDocume
     return { ok: false, ...mapFsError(err) }
   }
 }
+
+function normalizeMarkdownName(rawName: string): string | null {
+  const trimmed = rawName.trim()
+  if (!trimmed || trimmed.includes('/') || trimmed.includes('\\') || trimmed === '.' || trimmed === '..') {
+    return null
+  }
+  return isMarkdownFilename(trimmed) ? trimmed : `${trimmed}.md`
+}
+
+export async function createMarkdownFile(
+  dirPath: string,
+  rawName: string
+): Promise<ReadDocumentResult> {
+  const fileName = normalizeMarkdownName(rawName)
+  if (!fileName) {
+    return { ok: false, reason: 'error', message: '文件名无效，不能包含路径分隔符或为空' }
+  }
+
+  const targetPath = path.join(dirPath, fileName)
+  try {
+    await fs.access(targetPath)
+    return { ok: false, reason: 'error', message: `文件“${fileName}”已存在` }
+  } catch {
+    // Expected: file does not exist
+  }
+
+  try {
+    await fs.writeFile(targetPath, '', 'utf8')
+    return readDocument(targetPath)
+  } catch (err) {
+    return { ok: false, ...mapFsError(err) }
+  }
+}
+
+export async function renameMarkdownFile(
+  oldPath: string,
+  rawNewName: string
+): Promise<{ ok: true; newPath: string; newName: string } | { ok: false; message: string }> {
+  const newName = normalizeMarkdownName(rawNewName)
+  if (!newName) {
+    return { ok: false, message: '文件名无效，不能包含路径分隔符或为空' }
+  }
+
+  const newPath = path.join(path.dirname(oldPath), newName)
+  if (newPath === oldPath) {
+    return { ok: true, newPath, newName }
+  }
+
+  try {
+    await fs.access(newPath)
+    return { ok: false, message: `目标文件“${newName}”已存在` }
+  } catch {
+    // Expected: target does not exist
+  }
+
+  try {
+    await fs.rename(oldPath, newPath)
+    return { ok: true, newPath, newName }
+  } catch (err) {
+    return { ok: false, message: mapFsError(err).message }
+  }
+}

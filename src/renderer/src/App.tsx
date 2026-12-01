@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import type {
   AppSettings,
   FileTreeNode,
   OpenedDocument,
+  SidebarTab,
   UpdateStatus,
   ViewMode
 } from '../../shared/types'
@@ -11,12 +12,15 @@ import { MarkdownEditor, type EditorScrollHandle } from './components/MarkdownEd
 import { MarkdownPreview, type PreviewScrollHandle } from './components/MarkdownPreview'
 import { Modal } from './components/Modal'
 import { Toolbar } from './components/Toolbar'
+import { extractOutline } from './utils/outline'
 
 type PendingAction =
   | { type: 'open-file' }
   | { type: 'open-os-file'; filePath: string }
   | { type: 'open-folder' }
   | { type: 'open-recent-folder'; dirPath: string }
+  | { type: 'open-dropped'; targetPath: string }
+  | { type: 'new-file' }
   | { type: 'select-file'; filePath: string }
   | { type: 'open-link'; href: string }
   | { type: 'close-window' }
@@ -30,9 +34,11 @@ interface ToastState {
 
 export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
   const [viewMode, setViewMode] = useState<ViewMode>('split')
   const [splitRatio, setSplitRatio] = useState(0.5)
   const [isResizing, setIsResizing] = useState(false)
+  const [isDragOver, setIsDragOver] = useState(false)
   const [rootDir, setRootDir] = useState<string | null>(null)
   const [tree, setTree] = useState<FileTreeNode[]>([])
 
@@ -44,11 +50,26 @@ export function App() {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
   const [conflictOpen, setConflictOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [newFileModal, setNewFileModal] = useState<{ open: boolean; name: string }>({
+    open: false,
+    name: ''
+  })
+  const [renameModal, setRenameModal] = useState<{
+    oldPath: string
+    name: string
+  } | null>(null)
+  const [deleteModal, setDeleteModal] = useState<{
+    filePath: string
+    name: string
+  } | null>(null)
   const [settings, setSettings] = useState<AppSettings>({
     autoUpdateEnabled: false,
+    outlineDefaultOpen: false,
     appVersion: '0.1.4',
-    recentFolders: []
+    recentFolders: [],
+    uiState: { sidebarOpen: true, viewMode: 'split', splitRatio: 0.5 }
   })
+  const uiHydratedRef = useRef(false)
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
   const [toast, setToast] = useState<ToastState | null>(null)
   const toastTimerRef = useRef<number | null>(null)
@@ -78,15 +99,21 @@ export function App() {
     }, 3200)
   }, [])
 
-  const applyDocument = useCallback((doc: OpenedDocument) => {
-    setActiveDoc(doc)
-    setContent(doc.content)
-    setSavedContent(doc.content)
-    undoStackRef.current = []
-    redoStackRef.current = []
-    lastEditTimeRef.current = 0
-    setLoadVersion((v) => v + 1)
-  }, [])
+  const applyDocument = useCallback(
+    (doc: OpenedDocument) => {
+      setActiveDoc(doc)
+      setContent(doc.content)
+      setSavedContent(doc.content)
+      undoStackRef.current = []
+      redoStackRef.current = []
+      lastEditTimeRef.current = 0
+      setLoadVersion((v) => v + 1)
+      if (settings.outlineDefaultOpen) {
+        setSidebarTab('outline')
+      }
+    },
+    [settings.outlineDefaultOpen]
+  )
 
   const updateContentWithHistory = useCallback((nextContent: string, coalesce = false) => {
     const prevContent = contentRef.current
@@ -235,6 +262,33 @@ export function App() {
         return
       }
 
+      if (action.type === 'open-dropped') {
+        const res = await window.api.openDroppedPath(action.targetPath)
+        if (!res.ok) {
+          showToast(res.message, 'error')
+          return
+        }
+        setRootDir(res.rootDir)
+        setTree(res.tree)
+        setSettings((prev) => ({ ...prev, recentFolders: res.recentFolders }))
+        if (res.kind === 'folder') {
+          setActiveDoc(null)
+          setContent('')
+          setSavedContent('')
+          setLoadVersion((v) => v + 1)
+        } else if (res.result.ok) {
+          applyDocument(res.result.document)
+        } else {
+          showToast(res.result.message, 'error')
+        }
+        return
+      }
+
+      if (action.type === 'new-file') {
+        setNewFileModal({ open: true, name: '' })
+        return
+      }
+
       if (action.type === 'select-file') {
         const res = await window.api.readFile(action.filePath)
         if (res.ok) {
@@ -335,7 +389,16 @@ export function App() {
 
   // Settings & auto-updater subscription
   useEffect(() => {
-    void window.api.getSettings().then(setSettings)
+    void window.api.getSettings().then((loaded) => {
+      setSettings(loaded)
+      setSidebarOpen(loaded.uiState.sidebarOpen)
+      setViewMode(loaded.uiState.viewMode)
+      setSplitRatio(loaded.uiState.splitRatio)
+      if (loaded.outlineDefaultOpen) {
+        setSidebarTab('outline')
+      }
+      uiHydratedRef.current = true
+    })
     return window.api.onUpdateStatus((status) => {
       setUpdateStatus(status)
       if (status.state === 'downloaded') {
@@ -343,6 +406,15 @@ export function App() {
       }
     })
   }, [showToast])
+
+  // Persist UI layout state (sidebarOpen, viewMode, splitRatio)
+  useEffect(() => {
+    if (!uiHydratedRef.current) return
+    const timer = window.setTimeout(() => {
+      void window.api.saveUiState({ sidebarOpen, viewMode, splitRatio })
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [sidebarOpen, splitRatio, viewMode])
 
   // Open file passed from OS (file association / double-click)
   useEffect(() => {
@@ -359,6 +431,97 @@ export function App() {
   const handleToggleAutoUpdate = async (enabled: boolean) => {
     const updated = await window.api.setAutoUpdate(enabled)
     setSettings(updated)
+  }
+
+  const handleToggleOutlineDefault = async (enabled: boolean) => {
+    const updated = await window.api.setOutlineDefaultOpen(enabled)
+    setSettings(updated)
+    setSidebarTab(enabled ? 'outline' : 'files')
+  }
+
+  const handleCreateNewFile = async () => {
+    if (!rootDir) return
+    const res = await window.api.createMarkdownFile(rootDir, newFileModal.name)
+    if (!res.ok) {
+      showToast(res.message, 'error')
+      return
+    }
+    setNewFileModal({ open: false, name: '' })
+    setTree(res.tree)
+    setSidebarTab('files')
+    applyDocument(res.document)
+    showToast(`已创建 ${res.document.name}`, 'info')
+  }
+
+  const handleConfirmRename = async () => {
+    if (!renameModal || !rootDir) return
+    const res = await window.api.renameMarkdownFile(renameModal.oldPath, renameModal.name, rootDir)
+    if (!res.ok) {
+      showToast(res.message, 'error')
+      return
+    }
+    setRenameModal(null)
+    setTree(res.tree)
+    if (activeDoc?.path === res.oldPath) {
+      setActiveDoc((prev) =>
+        prev ? { ...prev, path: res.newPath, name: res.newName } : null
+      )
+    }
+    showToast(`已重命名为 ${res.newName}`, 'info')
+  }
+
+  const handleConfirmDelete = async () => {
+    if (!deleteModal || !rootDir) return
+    const res = await window.api.deleteMarkdownFile(deleteModal.filePath, rootDir)
+    if (!res.ok) {
+      showToast(res.message, 'error')
+      return
+    }
+    const deletedPath = res.deletedPath
+    setDeleteModal(null)
+    setTree(res.tree)
+    if (activeDoc?.path === deletedPath) {
+      setActiveDoc(null)
+      setContent('')
+      setSavedContent('')
+      undoStackRef.current = []
+      redoStackRef.current = []
+      setLoadVersion((v) => v + 1)
+    }
+    showToast('已移至回收站', 'info')
+  }
+
+  const outlineItems = useMemo(() => extractOutline(content), [content])
+
+  const handleSelectOutlineLine = useCallback((line: number) => {
+    suppressEditorScrollUntilRef.current = performance.now() + 150
+    suppressPreviewScrollUntilRef.current = performance.now() + 150
+    editorScrollHandleRef.current?.scrollToLine(line, false)
+    previewScrollHandleRef.current?.scrollToLine(line, false)
+  }, [])
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (event.dataTransfer?.types.includes('Files')) {
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+      if (!isDragOver) setIsDragOver(true)
+    }
+  }
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+    setIsDragOver(false)
+  }
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setIsDragOver(false)
+    const file = event.dataTransfer?.files?.[0]
+    if (!file) return
+    const targetPath = window.api.getPathForDroppedFile(file)
+    if (targetPath) {
+      requestAction({ type: 'open-dropped', targetPath })
+    }
   }
 
   const handleRemoveRecentFolder = async (dirPath: string) => {
@@ -458,7 +621,12 @@ export function App() {
   const docKey = activeDoc ? `${activeDoc.path}:${loadVersion}` : 'empty'
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <Toolbar
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
@@ -484,10 +652,21 @@ export function App() {
             tree={tree}
             activeFilePath={activeDoc?.path ?? null}
             onSelectFile={(filePath) => requestAction({ type: 'select-file', filePath })}
+            onRequestNewFile={() => requestAction({ type: 'new-file' })}
+            onRequestRenameFile={(filePath, currentName) =>
+              setRenameModal({ oldPath: filePath, name: currentName })
+            }
+            onRequestDeleteFile={(filePath, fileName) =>
+              setDeleteModal({ filePath, name: fileName })
+            }
             recentFolders={settings.recentFolders}
             onOpenRecentFolder={(dirPath) => requestAction({ type: 'open-recent-folder', dirPath })}
             onRemoveRecentFolder={(dirPath) => void handleRemoveRecentFolder(dirPath)}
             onClearRecentFolders={() => void handleClearRecentFolders()}
+            sidebarTab={sidebarTab}
+            onChangeSidebarTab={setSidebarTab}
+            outlineItems={outlineItems}
+            onSelectOutlineLine={handleSelectOutlineLine}
           />
         )}
 
@@ -656,6 +835,19 @@ export function App() {
               />
             </label>
 
+            <label className="setting-row">
+              <div className="setting-info">
+                <span className="setting-label">默认开启文档大纲</span>
+                <span className="setting-hint">启动或打开文档时自动切换左侧栏到大纲视图</span>
+              </div>
+              <input
+                type="checkbox"
+                className="toggle-input"
+                checked={settings.outlineDefaultOpen}
+                onChange={(e) => void handleToggleOutlineDefault(e.target.checked)}
+              />
+            </label>
+
             {updateStatus.message && (
               <div className={`update-status update-${updateStatus.state}`}>
                 {updateStatus.message}
@@ -689,6 +881,99 @@ export function App() {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {newFileModal.open && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-card">
+            <h2 className="modal-title">新建 Markdown 文件</h2>
+            <p className="modal-desc">将在当前根目录创建（未填写扩展名时自动补全 .md）。</p>
+            <input
+              type="text"
+              className="modal-input"
+              placeholder="例如：读书笔记.md"
+              autoFocus
+              value={newFileModal.name}
+              onChange={(e) => setNewFileModal({ open: true, name: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleCreateNewFile()
+                if (e.key === 'Escape') setNewFileModal({ open: false, name: '' })
+              }}
+            />
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => setNewFileModal({ open: false, name: '' })}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="pill-btn primary-btn"
+                onClick={() => void handleCreateNewFile()}
+              >
+                创建
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {renameModal && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-card">
+            <h2 className="modal-title">重命名文件</h2>
+            <p className="modal-desc">请输入新的文件名：</p>
+            <input
+              type="text"
+              className="modal-input"
+              autoFocus
+              value={renameModal.name}
+              onChange={(e) => setRenameModal({ ...renameModal, name: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleConfirmRename()
+                if (e.key === 'Escape') setRenameModal(null)
+              }}
+            />
+            <div className="modal-actions">
+              <button type="button" className="pill-btn" onClick={() => setRenameModal(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="pill-btn primary-btn"
+                onClick={() => void handleConfirmRename()}
+              >
+                确定
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteModal && (
+        <Modal
+          title="删除文件"
+          description={`确定要将“${deleteModal.name}”移至回收站吗？`}
+        >
+          <button type="button" className="pill-btn" onClick={() => setDeleteModal(null)}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="pill-btn danger-btn"
+            onClick={() => void handleConfirmDelete()}
+          >
+            移至回收站
+          </button>
+        </Modal>
+      )}
+
+      {isDragOver && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay-card">松开鼠标打开 Markdown 文件或文件夹</div>
         </div>
       )}
     </div>

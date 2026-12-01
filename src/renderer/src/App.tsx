@@ -22,6 +22,8 @@ interface ToastState {
 export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [viewMode, setViewMode] = useState<ViewMode>('split')
+  const [splitRatio, setSplitRatio] = useState(0.5)
+  const [isResizing, setIsResizing] = useState(false)
   const [rootDir, setRootDir] = useState<string | null>(null)
   const [tree, setTree] = useState<FileTreeNode[]>([])
 
@@ -35,6 +37,7 @@ export function App() {
   const [toast, setToast] = useState<ToastState | null>(null)
   const toastTimerRef = useRef<number | null>(null)
 
+  const panesRef = useRef<HTMLDivElement | null>(null)
   const editorScrollerRef = useRef<HTMLElement | null>(null)
   const previewScrollerRef = useRef<HTMLElement | null>(null)
   const suppressEditorScrollUntilRef = useRef(0)
@@ -269,6 +272,31 @@ export function App() {
     [viewMode]
   )
 
+  const handleStartResize = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    setIsResizing(true)
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const container = panesRef.current
+      if (!container) return
+      const rect = container.getBoundingClientRect()
+      if (rect.width <= 0) return
+      const rawRatio = (moveEvent.clientX - rect.left) / rect.width
+      const clamped = Math.min(0.8, Math.max(0.2, rawRatio))
+      setSplitRatio(clamped)
+    }
+
+    const onMouseUp = () => {
+      setIsResizing(false)
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseup', onMouseUp)
+    }
+
+    window.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('mouseup', onMouseUp)
+  }, [])
+
   const docKey = activeDoc ? `${activeDoc.path}:${loadVersion}` : 'empty'
 
   return (
@@ -324,9 +352,15 @@ export function App() {
               </div>
             </div>
           ) : (
-            <div className={`panes panes-${viewMode}`}>
+            <div ref={panesRef} className={`panes panes-${viewMode} ${isResizing ? 'is-resizing' : ''}`}>
               {(viewMode === 'split' || viewMode === 'editor') && (
-                <section className="pane pane-editor" aria-label="源码编辑">
+                <section
+                  className="pane pane-editor"
+                  aria-label="源码编辑"
+                  style={
+                    viewMode === 'split' ? { flex: `0 0 ${splitRatio * 100}%` } : undefined
+                  }
+                >
                   <MarkdownEditor
                     docKey={docKey}
                     value={content}
@@ -335,6 +369,18 @@ export function App() {
                     onScrollRatio={handleEditorScrollRatio}
                   />
                 </section>
+              )}
+
+              {viewMode === 'split' && (
+                <div
+                  className="pane-resizer"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="调整左右栏宽度"
+                  title="拖动调整左右栏比例，双击恢复 1:1"
+                  onMouseDown={handleStartResize}
+                  onDoubleClick={() => setSplitRatio(0.5)}
+                />
               )}
 
               {(viewMode === 'split' || viewMode === 'preview') && (

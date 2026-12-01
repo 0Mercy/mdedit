@@ -357,6 +357,11 @@ body,
   min-height: 0;
 }
 
+.panes.is-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
 .pane {
   flex: 1;
   min-width: 0;
@@ -365,8 +370,31 @@ body,
   flex-direction: column;
 }
 
-.panes-split .pane-editor {
-  border-right: 1px solid var(--border-light);
+.pane-resizer {
+  width: 7px;
+  margin: 0 -3px;
+  cursor: col-resize;
+  position: relative;
+  z-index: 5;
+  flex-shrink: 0;
+}
+
+.pane-resizer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: var(--border-light);
+  transition: background-color 0.15s ease, width 0.15s ease, left 0.15s ease;
+}
+
+.pane-resizer:hover::before,
+.panes.is-resizing .pane-resizer::before {
+  left: 2px;
+  width: 3px;
+  background: #a1a1aa;
 }
 
 .editor-container {

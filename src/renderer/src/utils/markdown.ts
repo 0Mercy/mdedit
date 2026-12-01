@@ -2,6 +2,12 @@ import DOMPurify from 'dompurify'
 import hljs from 'highlight.js'
 import { Marked, type Tokens } from 'marked'
 
+export interface RenderedMarkdownBlock {
+  startLine: number
+  endLine: number
+  html: string
+}
+
 const ALERT_LABELS: Record<string, string> = {
   note: 'Note',
   tip: 'Tip',
@@ -10,14 +16,14 @@ const ALERT_LABELS: Record<string, string> = {
   caution: 'Caution'
 }
 
-// Allow only disabled checkbox inputs (from GFM task lists)
+// Allow only checkbox inputs (from GFM task lists)
 DOMPurify.addHook('uponSanitizeElement', (node) => {
   if (node instanceof HTMLInputElement) {
     if (node.getAttribute('type')?.toLowerCase() !== 'checkbox') {
       node.remove()
       return
     }
-    node.setAttribute('disabled', '')
+    node.removeAttribute('disabled')
   }
 })
 
@@ -51,7 +57,10 @@ export function resolveLocalImageSrc(href: string, currentFilePath: string | nul
   return `mdedit-local://asset?base=${encodeURIComponent(baseDir)}&src=${encodeURIComponent(href)}`
 }
 
-export function renderMarkdown(content: string, currentFilePath: string | null): string {
+export function renderMarkdownBlocks(
+  content: string,
+  currentFilePath: string | null
+): RenderedMarkdownBlock[] {
   const slugCounts = new Map<string, number>()
 
   const renderer = new Marked({
@@ -101,7 +110,7 @@ export function renderMarkdown(content: string, currentFilePath: string | null):
 
   const tokens = renderer.lexer(content)
   let currentLine = 1
-  const htmlParts: string[] = []
+  const blocks: RenderedMarkdownBlock[] = []
 
   for (const token of tokens) {
     const startLine = currentLine
@@ -110,19 +119,33 @@ export function renderMarkdown(content: string, currentFilePath: string | null):
 
     if (token.type === 'space') continue
 
+    const trimmedRaw = token.raw.replace(/\n+$/, '')
+    const blockLines = trimmedRaw.length > 0 ? trimmedRaw.split('\n').length : 1
+    const endLine = startLine + blockLines - 1
+
     const singleList = Object.assign([token], { links: tokens.links })
-    const blockHtml = renderer.parser(singleList)
-    htmlParts.push(`<div class="md-block" data-line="${startLine}">${blockHtml}</div>`)
+    const rawBlockHtml = renderer.parser(singleList)
+    const sanitized = DOMPurify.sanitize(rawBlockHtml, {
+      ALLOWED_URI_REGEXP:
+        /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|mdedit-local):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i,
+      FORBID_TAGS: [
+        'script',
+        'style',
+        'iframe',
+        'object',
+        'embed',
+        'form',
+        'textarea',
+        'button',
+        'select'
+      ],
+      FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur']
+    })
+
+    blocks.push({ startLine, endLine, html: sanitized })
   }
 
-  const rawHtml = htmlParts.join('\n')
-
-  return DOMPurify.sanitize(rawHtml, {
-    ALLOWED_URI_REGEXP:
-      /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|mdedit-local):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i,
-    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'textarea', 'button', 'select'],
-    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur']
-  })
+  return blocks
 }
 
 function escapeAttr(val: string): string {

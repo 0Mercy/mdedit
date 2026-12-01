@@ -85,11 +85,12 @@ export function App() {
   }, [activeDoc, isDirty])
 
   const executeSave = useCallback(
-    async (force = false): Promise<boolean> => {
+    async (force = false, overrideContent?: string): Promise<boolean> => {
       if (!activeDoc) return false
+      const targetContent = overrideContent ?? content
       const res = await window.api.saveFile({
         path: activeDoc.path,
-        content,
+        content: targetContent,
         hasBom: activeDoc.hasBom,
         lineEnding: activeDoc.lineEnding,
         expectedMtimeMs: activeDoc.mtimeMs,
@@ -98,9 +99,11 @@ export function App() {
 
       if (res.ok) {
         setActiveDoc((prev) =>
-          prev ? { ...prev, mtimeMs: res.mtimeMs, size: res.size, content } : null
+          prev
+            ? { ...prev, mtimeMs: res.mtimeMs, size: res.size, content: targetContent }
+            : null
         )
-        setSavedContent(content)
+        setSavedContent(targetContent)
         setConflictOpen(false)
         showToast('已保存', 'info')
         return true
@@ -420,8 +423,11 @@ export function App() {
               {(viewMode === 'split' || viewMode === 'preview') && (
                 <section className="pane pane-preview" aria-label="实时预览">
                   <MarkdownPreview
+                    docKey={docKey}
                     content={content}
                     filePath={activeDoc.path}
+                    onChangeContent={setContent}
+                    onSaveContent={(nextContent) => void executeSave(false, nextContent)}
                     onOpenRelativeLink={(href) => requestAction({ type: 'open-link', href })}
                     onNotify={(msg) => showToast(msg, 'error')}
                     scrollHandleRef={previewScrollHandleRef}

@@ -10,6 +10,7 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "types": ["vite/client"],
     "baseUrl": ".",
     "paths": {
@@ -20,5 +21,8 @@
   "include": [
     "src/renderer/src/**/*",
     "src/shared/**/*"
+  ],
+  "exclude": [
+    "src/renderer/src/**/__tests__/**"
   ]
 }

@@ -20,6 +20,8 @@
     "electron.vite.config.*",
     "src/main/**/*",
     "src/preload/**/*",
-    "src/shared/**/*"
+    "src/shared/**/*",
+    "src/renderer/src/utils/markdownEdit.ts",
+    "src/renderer/src/utils/__tests__/**/*"
   ]
 }

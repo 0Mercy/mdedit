@@ -4,12 +4,16 @@ import { EditorState } from '@codemirror/state'
 import { EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
 import { useEffect, useRef, type MutableRefObject } from 'react'
 
+export interface EditorScrollHandle {
+  scrollToLine: (line: number, atBottom: boolean) => void
+}
+
 interface MarkdownEditorProps {
   docKey: string
   value: string
   onChange: (nextValue: string) => void
-  scrollerRef?: MutableRefObject<HTMLElement | null>
-  onScrollRatio?: (ratio: number) => void
+  scrollHandleRef?: MutableRefObject<EditorScrollHandle | null>
+  onScrollLine?: (line: number, atBottom: boolean) => void
 }
 
 const lightEditorTheme = EditorView.theme({
@@ -55,17 +59,17 @@ export function MarkdownEditor({
   docKey,
   value,
   onChange,
-  scrollerRef,
-  onScrollRatio
+  scrollHandleRef,
+  onScrollLine
 }: MarkdownEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
-  const onScrollRatioRef = useRef(onScrollRatio)
+  const onScrollLineRef = useRef(onScrollLine)
   const latestValueRef = useRef(value)
 
   onChangeRef.current = onChange
-  onScrollRatioRef.current = onScrollRatio
+  onScrollLineRef.current = onScrollLine
   latestValueRef.current = value
 
   useEffect(() => {
@@ -96,26 +100,54 @@ export function MarkdownEditor({
 
     viewRef.current = view
     const scroller = view.scrollDOM
-    if (scrollerRef) {
-      scrollerRef.current = scroller
+
+    if (scrollHandleRef) {
+      scrollHandleRef.current = {
+        scrollToLine: (targetLine: number, atBottom: boolean) => {
+          if (atBottom) {
+            scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+            return
+          }
+          if (targetLine <= 1) {
+            scroller.scrollTop = 0
+            return
+          }
+          const totalLines = view.state.doc.lines
+          const clampedLine = Math.min(totalLines, Math.max(1, Math.floor(targetLine)))
+          const frac = targetLine - clampedLine
+          const lineInfo = view.state.doc.line(clampedLine)
+          const block = view.lineBlockAt(lineInfo.from)
+          scroller.scrollTop = block.top + frac * block.height
+        }
+      }
     }
 
     const handleScroll = () => {
       const maxScroll = scroller.scrollHeight - scroller.clientHeight
-      const ratio = maxScroll > 0 ? scroller.scrollTop / maxScroll : 0
-      onScrollRatioRef.current?.(ratio)
+      if (maxScroll <= 0 || scroller.scrollTop <= 0) {
+        onScrollLineRef.current?.(1, false)
+        return
+      }
+      if (scroller.scrollTop >= maxScroll - 2) {
+        onScrollLineRef.current?.(view.state.doc.lines, true)
+        return
+      }
+      const block = view.lineBlockAtHeight(scroller.scrollTop)
+      const lineNumber = view.state.doc.lineAt(block.from).number
+      const frac = block.height > 0 ? Math.max(0, Math.min(1, (scroller.scrollTop - block.top) / block.height)) : 0
+      onScrollLineRef.current?.(lineNumber + frac, false)
     }
     scroller.addEventListener('scroll', handleScroll, { passive: true })
 
     return () => {
       scroller.removeEventListener('scroll', handleScroll)
-      if (scrollerRef) {
-        scrollerRef.current = null
+      if (scrollHandleRef) {
+        scrollHandleRef.current = null
       }
       view.destroy()
       viewRef.current = null
     }
-  }, [docKey, scrollerRef])
+  }, [docKey, scrollHandleRef])
 
   // Sync external reloads (e.g. conflict reload) without recreating EditorView if docKey is unchanged
   useEffect(() => {

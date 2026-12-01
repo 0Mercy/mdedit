@@ -99,7 +99,23 @@ export function renderMarkdown(content: string, currentFilePath: string | null):
     }
   })
 
-  const rawHtml = renderer.parse(content) as string
+  const tokens = renderer.lexer(content)
+  let currentLine = 1
+  const htmlParts: string[] = []
+
+  for (const token of tokens) {
+    const startLine = currentLine
+    const lineBreaks = token.raw.match(/\n/g)?.length ?? 0
+    currentLine += lineBreaks
+
+    if (token.type === 'space') continue
+
+    const singleList = Object.assign([token], { links: tokens.links })
+    const blockHtml = renderer.parser(singleList)
+    htmlParts.push(`<div class="md-block" data-line="${startLine}">${blockHtml}</div>`)
+  }
+
+  const rawHtml = htmlParts.join('\n')
 
   return DOMPurify.sanitize(rawHtml, {
     ALLOWED_URI_REGEXP:

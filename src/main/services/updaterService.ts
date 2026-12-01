@@ -60,9 +60,16 @@ export function initUpdater(getMainWindow: () => BrowserWindow | null): void {
   })
 
   autoUpdater.on('error', (err) => {
+    const raw = err?.message || '网络异常'
+    let friendly = `检查更新失败：${raw}`
+    if (raw.includes('404') || raw.includes('releases.atom')) {
+      friendly = '检查更新失败：未找到公开的 Release（若 GitHub 仓库为私有，需设为 Public 才能联网更新）'
+    } else if (raw.length > 160) {
+      friendly = `检查更新失败：${raw.slice(0, 160)}…`
+    }
     sendStatus({
       state: 'error',
-      message: `检查更新失败：${err?.message || '网络异常'}`
+      message: friendly
     })
   })
 }

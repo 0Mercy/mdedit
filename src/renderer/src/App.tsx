@@ -7,8 +7,8 @@ import type {
   ViewMode
 } from '../../shared/types'
 import { FileTree } from './components/FileTree'
-import { MarkdownEditor } from './components/MarkdownEditor'
-import { MarkdownPreview } from './components/MarkdownPreview'
+import { MarkdownEditor, type EditorScrollHandle } from './components/MarkdownEditor'
+import { MarkdownPreview, type PreviewScrollHandle } from './components/MarkdownPreview'
 import { Modal } from './components/Modal'
 import { Toolbar } from './components/Toolbar'
 
@@ -51,8 +51,8 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null)
 
   const panesRef = useRef<HTMLDivElement | null>(null)
-  const editorScrollerRef = useRef<HTMLElement | null>(null)
-  const previewScrollerRef = useRef<HTMLElement | null>(null)
+  const editorScrollHandleRef = useRef<EditorScrollHandle | null>(null)
+  const previewScrollHandleRef = useRef<PreviewScrollHandle | null>(null)
   const suppressEditorScrollUntilRef = useRef(0)
   const suppressPreviewScrollUntilRef = useRef(0)
 
@@ -280,28 +280,26 @@ export function App() {
     await executeSave(true)
   }
 
-  const handleEditorScrollRatio = useCallback(
-    (ratio: number) => {
+  const handleEditorScrollLine = useCallback(
+    (line: number, atBottom: boolean) => {
       if (viewMode !== 'split') return
       if (performance.now() < suppressEditorScrollUntilRef.current) return
-      const target = previewScrollerRef.current
+      const target = previewScrollHandleRef.current
       if (!target) return
-      const maxScroll = target.scrollHeight - target.clientHeight
       suppressPreviewScrollUntilRef.current = performance.now() + 120
-      target.scrollTop = ratio * Math.max(0, maxScroll)
+      target.scrollToLine(line, atBottom)
     },
     [viewMode]
   )
 
-  const handlePreviewScrollRatio = useCallback(
-    (ratio: number) => {
+  const handlePreviewScrollLine = useCallback(
+    (line: number, atBottom: boolean) => {
       if (viewMode !== 'split') return
       if (performance.now() < suppressPreviewScrollUntilRef.current) return
-      const target = editorScrollerRef.current
+      const target = editorScrollHandleRef.current
       if (!target) return
-      const maxScroll = target.scrollHeight - target.clientHeight
       suppressEditorScrollUntilRef.current = performance.now() + 120
-      target.scrollTop = ratio * Math.max(0, maxScroll)
+      target.scrollToLine(line, atBottom)
     },
     [viewMode]
   )
@@ -401,8 +399,8 @@ export function App() {
                     docKey={docKey}
                     value={content}
                     onChange={setContent}
-                    scrollerRef={editorScrollerRef}
-                    onScrollRatio={handleEditorScrollRatio}
+                    scrollHandleRef={editorScrollHandleRef}
+                    onScrollLine={handleEditorScrollLine}
                   />
                 </section>
               )}
@@ -426,8 +424,8 @@ export function App() {
                     filePath={activeDoc.path}
                     onOpenRelativeLink={(href) => requestAction({ type: 'open-link', href })}
                     onNotify={(msg) => showToast(msg, 'error')}
-                    scrollerRef={previewScrollerRef}
-                    onScrollRatio={handlePreviewScrollRatio}
+                    scrollHandleRef={previewScrollHandleRef}
+                    onScrollLine={handlePreviewScrollLine}
                   />
                 </section>
               )}

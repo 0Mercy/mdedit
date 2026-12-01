@@ -56,6 +56,12 @@ export function App() {
   const suppressEditorScrollUntilRef = useRef(0)
   const suppressPreviewScrollUntilRef = useRef(0)
 
+  const undoStackRef = useRef<string[]>([])
+  const redoStackRef = useRef<string[]>([])
+  const lastEditTimeRef = useRef(0)
+  const contentRef = useRef(content)
+  contentRef.current = content
+
   const isDirty = activeDoc !== null && content !== savedContent
 
   const showToast = useCallback((message: string, kind: 'info' | 'error' = 'info') => {
@@ -73,7 +79,45 @@ export function App() {
     setActiveDoc(doc)
     setContent(doc.content)
     setSavedContent(doc.content)
+    undoStackRef.current = []
+    redoStackRef.current = []
+    lastEditTimeRef.current = 0
     setLoadVersion((v) => v + 1)
+  }, [])
+
+  const updateContentWithHistory = useCallback((nextContent: string, coalesce = false) => {
+    const prevContent = contentRef.current
+    if (nextContent === prevContent) return
+
+    const now = Date.now()
+    const shouldCoalesce =
+      coalesce &&
+      undoStackRef.current.length > 0 &&
+      now - lastEditTimeRef.current < 500
+
+    if (!shouldCoalesce) {
+      undoStackRef.current.push(prevContent)
+      if (undoStackRef.current.length > 100) {
+        undoStackRef.current.shift()
+      }
+    }
+    lastEditTimeRef.current = now
+    redoStackRef.current = []
+    setContent(nextContent)
+  }, [])
+
+  const handleUndo = useCallback(() => {
+    const prev = undoStackRef.current.pop()
+    if (prev === undefined) return
+    redoStackRef.current.push(contentRef.current)
+    setContent(prev)
+  }, [])
+
+  const handleRedo = useCallback(() => {
+    const next = redoStackRef.current.pop()
+    if (next === undefined) return
+    undoStackRef.current.push(contentRef.current)
+    setContent(next)
   }, [])
 
   useEffect(() => {
@@ -207,19 +251,41 @@ export function App() {
     showToast('目录已刷新', 'info')
   }, [rootDir, showToast])
 
-  // Keyboard shortcut: Ctrl+S / Cmd+S
+  // Keyboard shortcuts: Ctrl+S / Cmd+S, and document-level Undo/Redo outside active inputs
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      const mod = event.ctrlKey || event.metaKey
+      if (!mod) return
+      const key = event.key.toLowerCase()
+
+      if (key === 's') {
         event.preventDefault()
         if (activeDoc && isDirty) {
           void executeSave(false)
         }
+        return
+      }
+
+      const activeEl = document.activeElement
+      const insideNativeInput =
+        activeEl instanceof HTMLTextAreaElement || activeEl instanceof HTMLInputElement
+      const insideCodeMirror = activeEl?.closest('.cm-editor') !== null
+
+      if (insideNativeInput || insideCodeMirror) {
+        return
+      }
+
+      if (key === 'z' && !event.shiftKey) {
+        event.preventDefault()
+        handleUndo()
+      } else if ((key === 'z' && event.shiftKey) || (event.ctrlKey && key === 'y')) {
+        event.preventDefault()
+        handleRedo()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeDoc, executeSave, isDirty])
+  }, [activeDoc, executeSave, handleRedo, handleUndo, isDirty])
 
   // Window close interception
   useEffect(() => {
@@ -401,7 +467,7 @@ export function App() {
                   <MarkdownEditor
                     docKey={docKey}
                     value={content}
-                    onChange={setContent}
+                    onChange={(next) => updateContentWithHistory(next, true)}
                     scrollHandleRef={editorScrollHandleRef}
                     onScrollLine={handleEditorScrollLine}
                   />
@@ -426,8 +492,11 @@ export function App() {
                     docKey={docKey}
                     content={content}
                     filePath={activeDoc.path}
-                    onChangeContent={setContent}
-                    onSaveContent={(nextContent) => void executeSave(false, nextContent)}
+                    onChangeContent={(next) => updateContentWithHistory(next, false)}
+                    onSaveContent={(nextContent) => {
+                      updateContentWithHistory(nextContent, false)
+                      void executeSave(false, nextContent)
+                    }}
                     onOpenRelativeLink={(href) => requestAction({ type: 'open-link', href })}
                     onNotify={(msg) => showToast(msg, 'error')}
                     scrollHandleRef={previewScrollHandleRef}

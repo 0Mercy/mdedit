@@ -29,6 +29,7 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#f6f6f7',
     title: 'mdedit',
+    icon: path.join(__dirname, '../../build/icon.png'),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: true,

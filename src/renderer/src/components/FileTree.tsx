@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen } from 'lucide-react'
+import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, History, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { FileTreeNode } from '../../../shared/types'
 
@@ -7,6 +7,10 @@ interface FileTreeProps {
   tree: FileTreeNode[]
   activeFilePath: string | null
   onSelectFile: (filePath: string) => void
+  recentFolders: string[]
+  onOpenRecentFolder: (dirPath: string) => void
+  onRemoveRecentFolder: (dirPath: string) => void
+  onClearRecentFolders: () => void
 }
 
 function getBaseName(dirPath: string): string {
@@ -32,7 +36,16 @@ function collectAncestorDirs(
   return null
 }
 
-export function FileTree({ rootDir, tree, activeFilePath, onSelectFile }: FileTreeProps) {
+export function FileTree({
+  rootDir,
+  tree,
+  activeFilePath,
+  onSelectFile,
+  recentFolders,
+  onOpenRecentFolder,
+  onRemoveRecentFolder,
+  onClearRecentFolders
+}: FileTreeProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
   useEffect(() => {
@@ -95,6 +108,52 @@ export function FileTree({ rootDir, tree, activeFilePath, onSelectFile }: FileTr
           </ul>
         )}
       </div>
+
+      {recentFolders.length > 0 && (
+        <div className="recent-section">
+          <div className="recent-header">
+            <span className="recent-title">
+              <History size={12} />
+              <span>最近目录</span>
+            </span>
+            <button
+              type="button"
+              className="recent-clear-btn"
+              onClick={onClearRecentFolders}
+              title="清空最近目录"
+            >
+              清空
+            </button>
+          </div>
+          <ul className="recent-list">
+            {recentFolders.map((dir) => {
+              const isCurrent = dir === rootDir
+              return (
+                <li key={dir} className="recent-item">
+                  <button
+                    type="button"
+                    className={`recent-row ${isCurrent ? 'is-current' : ''}`}
+                    onClick={() => onOpenRecentFolder(dir)}
+                    title={dir}
+                  >
+                    <Folder size={13} className="tree-icon" />
+                    <span className="recent-name">{getBaseName(dir)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="recent-remove-btn"
+                    onClick={() => onRemoveRecentFolder(dir)}
+                    title="从历史中移除"
+                    aria-label={`移除 ${getBaseName(dir)}`}
+                  >
+                    <X size={12} />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
     </aside>
   )
 }

@@ -1,13 +1,21 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { promises as fs } from 'fs'
 import path from 'path'
 import { isMarkdownFilename, readDocument, saveDocument } from '../services/fileService'
-import { loadSettings, updateAutoUpdateSetting } from '../services/settingsService'
+import {
+  clearRecentFolders,
+  loadSettings,
+  recordRecentFolder,
+  removeRecentFolder,
+  updateAutoUpdateSetting
+} from '../services/settingsService'
 import { buildMarkdownTree, isPathInsideRoot } from '../services/treeService'
 import { checkForUpdatesManually, quitAndInstallUpdate } from '../services/updaterService'
 import type {
   OpenFileResponse,
   OpenFolderResponse,
   OpenLinkResponse,
+  OpenRecentFolderResponse,
   SaveDocumentRequest
 } from '../../shared/types'
 
@@ -34,6 +42,7 @@ export function registerIpcHandlers(
       readDocument(filePath),
       buildMarkdownTree(rootDir)
     ])
+    await recordRecentFolder(rootDir)
 
     return { rootDir, tree, result }
   })
@@ -52,6 +61,7 @@ export function registerIpcHandlers(
 
     const rootDir = filePaths[0]
     const tree = await buildMarkdownTree(rootDir)
+    await recordRecentFolder(rootDir)
     return { rootDir, tree }
   })
 
@@ -119,6 +129,7 @@ export function registerIpcHandlers(
 
       const nextRootDir = path.dirname(targetPath)
       const nextTree = await buildMarkdownTree(nextRootDir)
+      await recordRecentFolder(nextRootDir)
       return {
         ok: true,
         kind: 'markdown',
@@ -155,5 +166,32 @@ export function registerIpcHandlers(
   ipcMain.handle('updater:install', () => {
     onBeforeInstall()
     quitAndInstallUpdate()
+  })
+
+  ipcMain.handle(
+    'recent:openFolder',
+    async (_event, dirPath: string): Promise<OpenRecentFolderResponse> => {
+      try {
+        const stat = await fs.stat(dirPath)
+        if (!stat.isDirectory()) {
+          const recentFolders = await removeRecentFolder(dirPath)
+          return { ok: false, message: '该路径不是有效目录，已从历史中移除', recentFolders }
+        }
+        const tree = await buildMarkdownTree(dirPath)
+        const recentFolders = await recordRecentFolder(dirPath)
+        return { ok: true, rootDir: dirPath, tree, recentFolders }
+      } catch {
+        const recentFolders = await removeRecentFolder(dirPath)
+        return { ok: false, message: '目录不存在或无法访问，已从历史中移除', recentFolders }
+      }
+    }
+  )
+
+  ipcMain.handle('recent:removeFolder', async (_event, dirPath: string) => {
+    return removeRecentFolder(dirPath)
+  })
+
+  ipcMain.handle('recent:clearFolders', async () => {
+    return clearRecentFolders()
   })
 }

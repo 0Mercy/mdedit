@@ -15,6 +15,7 @@ import { Toolbar } from './components/Toolbar'
 type PendingAction =
   | { type: 'open-file' }
   | { type: 'open-folder' }
+  | { type: 'open-recent-folder'; dirPath: string }
   | { type: 'select-file'; filePath: string }
   | { type: 'open-link'; href: string }
   | { type: 'close-window' }
@@ -44,7 +45,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settings, setSettings] = useState<AppSettings>({
     autoUpdateEnabled: false,
-    appVersion: '0.1.1'
+    appVersion: '0.1.4',
+    recentFolders: []
   })
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
   const [toast, setToast] = useState<ToastState | null>(null)
@@ -181,6 +183,7 @@ export function App() {
         if (!res) return
         setRootDir(res.rootDir)
         setTree(res.tree)
+        void window.api.getSettings().then(setSettings)
         if (res.result.ok) {
           applyDocument(res.result.document)
         } else {
@@ -192,6 +195,23 @@ export function App() {
       if (action.type === 'open-folder') {
         const res = await window.api.openFolderDialog()
         if (!res) return
+        setRootDir(res.rootDir)
+        setTree(res.tree)
+        setActiveDoc(null)
+        setContent('')
+        setSavedContent('')
+        setLoadVersion((v) => v + 1)
+        void window.api.getSettings().then(setSettings)
+        return
+      }
+
+      if (action.type === 'open-recent-folder') {
+        const res = await window.api.openRecentFolder(action.dirPath)
+        setSettings((prev) => ({ ...prev, recentFolders: res.recentFolders }))
+        if (!res.ok) {
+          showToast(res.message, 'error')
+          return
+        }
         setRootDir(res.rootDir)
         setTree(res.tree)
         setActiveDoc(null)
@@ -222,6 +242,7 @@ export function App() {
           if (res.rootDir && res.tree) {
             setRootDir(res.rootDir)
             setTree(res.tree)
+            void window.api.getSettings().then(setSettings)
           }
           applyDocument(res.document)
         }
@@ -312,6 +333,16 @@ export function App() {
   const handleToggleAutoUpdate = async (enabled: boolean) => {
     const updated = await window.api.setAutoUpdate(enabled)
     setSettings(updated)
+  }
+
+  const handleRemoveRecentFolder = async (dirPath: string) => {
+    const recentFolders = await window.api.removeRecentFolder(dirPath)
+    setSettings((prev) => ({ ...prev, recentFolders }))
+  }
+
+  const handleClearRecentFolders = async () => {
+    const recentFolders = await window.api.clearRecentFolders()
+    setSettings((prev) => ({ ...prev, recentFolders }))
   }
 
   const handleUnsavedSave = async () => {
@@ -427,6 +458,10 @@ export function App() {
             tree={tree}
             activeFilePath={activeDoc?.path ?? null}
             onSelectFile={(filePath) => requestAction({ type: 'select-file', filePath })}
+            recentFolders={settings.recentFolders}
+            onOpenRecentFolder={(dirPath) => requestAction({ type: 'open-recent-folder', dirPath })}
+            onRemoveRecentFolder={(dirPath) => void handleRemoveRecentFolder(dirPath)}
+            onClearRecentFolders={() => void handleClearRecentFolders()}
           />
         )}
 
@@ -452,6 +487,31 @@ export function App() {
                     打开文件夹
                   </button>
                 </div>
+
+                {settings.recentFolders.length > 0 && (
+                  <div className="empty-recent">
+                    <div className="empty-recent-title">最近打开的目录</div>
+                    <ul className="empty-recent-list">
+                      {settings.recentFolders.slice(0, 5).map((dir) => (
+                        <li key={dir}>
+                          <button
+                            type="button"
+                            className="empty-recent-btn"
+                            onClick={() =>
+                              requestAction({ type: 'open-recent-folder', dirPath: dir })
+                            }
+                            title={dir}
+                          >
+                            <span className="empty-recent-name">
+                              {dir.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? dir}
+                            </span>
+                            <span className="empty-recent-path">{dir}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             </div>
           ) : (

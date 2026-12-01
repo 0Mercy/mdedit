@@ -70,7 +70,12 @@ export type UnsavedPromptChoice = 'save' | 'discard' | 'cancel'
 export interface AppSettings {
   autoUpdateEnabled: boolean
   appVersion: string
+  recentFolders: string[]
 }
+
+export type OpenRecentFolderResponse =
+  | { ok: true; rootDir: string; tree: FileTreeNode[]; recentFolders: string[] }
+  | { ok: false; message: string; recentFolders: string[] }
 
 export type UpdateState =
   | 'idle'
@@ -100,6 +105,9 @@ export interface MdeditApi {
     currentRootDir: string | null
   ) => Promise<OpenLinkResponse>
   openExternalUrl: (url: string) => Promise<void>
+  openRecentFolder: (dirPath: string) => Promise<OpenRecentFolderResponse>
+  removeRecentFolder: (dirPath: string) => Promise<string[]>
+  clearRecentFolders: () => Promise<string[]>
   confirmCloseResponse: (allowClose: boolean) => void
   onCloseRequested: (callback: () => void) => () => void
   getSettings: () => Promise<AppSettings>

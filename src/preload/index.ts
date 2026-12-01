@@ -10,6 +10,9 @@ const api: MdeditApi = {
   openRelativeLink: (currentFilePath: string, href: string, currentRootDir: string | null) =>
     ipcRenderer.invoke('link:openRelative', currentFilePath, href, currentRootDir),
   openExternalUrl: (url: string) => ipcRenderer.invoke('link:openExternal', url),
+  openRecentFolder: (dirPath: string) => ipcRenderer.invoke('recent:openFolder', dirPath),
+  removeRecentFolder: (dirPath: string) => ipcRenderer.invoke('recent:removeFolder', dirPath),
+  clearRecentFolders: () => ipcRenderer.invoke('recent:clearFolders'),
   confirmCloseResponse: (allowClose: boolean) => ipcRenderer.send('app:confirm-close', allowClose),
   onCloseRequested: (callback: () => void) => {
     const listener = () => callback()

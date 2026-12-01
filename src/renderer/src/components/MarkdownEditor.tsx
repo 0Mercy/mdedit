@@ -2,12 +2,14 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { markdown } from '@codemirror/lang-markdown'
 import { EditorState } from '@codemirror/state'
 import { EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type MutableRefObject } from 'react'
 
 interface MarkdownEditorProps {
   docKey: string
   value: string
   onChange: (nextValue: string) => void
+  scrollerRef?: MutableRefObject<HTMLElement | null>
+  onScrollRatio?: (ratio: number) => void
 }
 
 const lightEditorTheme = EditorView.theme({
@@ -49,13 +51,21 @@ const lightEditorTheme = EditorView.theme({
   }
 })
 
-export function MarkdownEditor({ docKey, value, onChange }: MarkdownEditorProps) {
+export function MarkdownEditor({
+  docKey,
+  value,
+  onChange,
+  scrollerRef,
+  onScrollRatio
+}: MarkdownEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
+  const onScrollRatioRef = useRef(onScrollRatio)
   const latestValueRef = useRef(value)
 
   onChangeRef.current = onChange
+  onScrollRatioRef.current = onScrollRatio
   latestValueRef.current = value
 
   useEffect(() => {
@@ -85,12 +95,27 @@ export function MarkdownEditor({ docKey, value, onChange }: MarkdownEditorProps)
     })
 
     viewRef.current = view
+    const scroller = view.scrollDOM
+    if (scrollerRef) {
+      scrollerRef.current = scroller
+    }
+
+    const handleScroll = () => {
+      const maxScroll = scroller.scrollHeight - scroller.clientHeight
+      const ratio = maxScroll > 0 ? scroller.scrollTop / maxScroll : 0
+      onScrollRatioRef.current?.(ratio)
+    }
+    scroller.addEventListener('scroll', handleScroll, { passive: true })
 
     return () => {
+      scroller.removeEventListener('scroll', handleScroll)
+      if (scrollerRef) {
+        scrollerRef.current = null
+      }
       view.destroy()
       viewRef.current = null
     }
-  }, [docKey])
+  }, [docKey, scrollerRef])
 
   // Sync external reloads (e.g. conflict reload) without recreating EditorView if docKey is unchanged
   useEffect(() => {

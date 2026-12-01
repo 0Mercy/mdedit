@@ -1,4 +1,4 @@
-import { useMemo, useRef, type MouseEvent } from 'react'
+import { useEffect, useMemo, useRef, type MouseEvent, type MutableRefObject } from 'react'
 import { renderMarkdown, slugifyHeading } from '../utils/markdown'
 
 interface MarkdownPreviewProps {
@@ -6,15 +6,27 @@ interface MarkdownPreviewProps {
   filePath: string | null
   onOpenRelativeLink: (href: string) => void
   onNotify: (message: string) => void
+  scrollerRef?: MutableRefObject<HTMLElement | null>
+  onScrollRatio?: (ratio: number) => void
 }
 
 export function MarkdownPreview({
   content,
   filePath,
   onOpenRelativeLink,
-  onNotify
+  onNotify,
+  scrollerRef,
+  onScrollRatio
 }: MarkdownPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!scrollerRef) return
+    scrollerRef.current = containerRef.current
+    return () => {
+      scrollerRef.current = null
+    }
+  }, [scrollerRef])
 
   const html = useMemo(() => renderMarkdown(content, filePath), [content, filePath])
 
@@ -63,8 +75,21 @@ export function MarkdownPreview({
     onOpenRelativeLink(href)
   }
 
+  const handleScroll = () => {
+    const el = containerRef.current
+    if (!el || !onScrollRatio) return
+    const maxScroll = el.scrollHeight - el.clientHeight
+    const ratio = maxScroll > 0 ? el.scrollTop / maxScroll : 0
+    onScrollRatio(ratio)
+  }
+
   return (
-    <div ref={containerRef} className="preview-container" onClick={handleClick}>
+    <div
+      ref={containerRef}
+      className="preview-container"
+      onClick={handleClick}
+      onScroll={handleScroll}
+    >
       <article className="markdown-body" dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   )

@@ -35,6 +35,11 @@ export function App() {
   const [toast, setToast] = useState<ToastState | null>(null)
   const toastTimerRef = useRef<number | null>(null)
 
+  const editorScrollerRef = useRef<HTMLElement | null>(null)
+  const previewScrollerRef = useRef<HTMLElement | null>(null)
+  const suppressEditorScrollUntilRef = useRef(0)
+  const suppressPreviewScrollUntilRef = useRef(0)
+
   const isDirty = activeDoc !== null && content !== savedContent
 
   const showToast = useCallback((message: string, kind: 'info' | 'error' = 'info') => {
@@ -238,6 +243,32 @@ export function App() {
     await executeSave(true)
   }
 
+  const handleEditorScrollRatio = useCallback(
+    (ratio: number) => {
+      if (viewMode !== 'split') return
+      if (performance.now() < suppressEditorScrollUntilRef.current) return
+      const target = previewScrollerRef.current
+      if (!target) return
+      const maxScroll = target.scrollHeight - target.clientHeight
+      suppressPreviewScrollUntilRef.current = performance.now() + 120
+      target.scrollTop = ratio * Math.max(0, maxScroll)
+    },
+    [viewMode]
+  )
+
+  const handlePreviewScrollRatio = useCallback(
+    (ratio: number) => {
+      if (viewMode !== 'split') return
+      if (performance.now() < suppressPreviewScrollUntilRef.current) return
+      const target = editorScrollerRef.current
+      if (!target) return
+      const maxScroll = target.scrollHeight - target.clientHeight
+      suppressEditorScrollUntilRef.current = performance.now() + 120
+      target.scrollTop = ratio * Math.max(0, maxScroll)
+    },
+    [viewMode]
+  )
+
   const docKey = activeDoc ? `${activeDoc.path}:${loadVersion}` : 'empty'
 
   return (
@@ -296,7 +327,13 @@ export function App() {
             <div className={`panes panes-${viewMode}`}>
               {(viewMode === 'split' || viewMode === 'editor') && (
                 <section className="pane pane-editor" aria-label="源码编辑">
-                  <MarkdownEditor docKey={docKey} value={content} onChange={setContent} />
+                  <MarkdownEditor
+                    docKey={docKey}
+                    value={content}
+                    onChange={setContent}
+                    scrollerRef={editorScrollerRef}
+                    onScrollRatio={handleEditorScrollRatio}
+                  />
                 </section>
               )}
 
@@ -307,6 +344,8 @@ export function App() {
                     filePath={activeDoc.path}
                     onOpenRelativeLink={(href) => requestAction({ type: 'open-link', href })}
                     onNotify={(msg) => showToast(msg, 'error')}
+                    scrollerRef={previewScrollerRef}
+                    onScrollRatio={handlePreviewScrollRatio}
                   />
                 </section>
               )}

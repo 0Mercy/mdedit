@@ -8,9 +8,19 @@ files:
   - package.json
 win:
   target:
+    - target: nsis
+      arch:
+        - x64
     - target: dir
       arch:
         - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: mdedit
+  artifactName: ${productName}-Setup-${version}-x64.${ext}
 mac:
   target:
     - dir

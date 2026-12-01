@@ -1,7 +1,9 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import path from 'path'
 import { isMarkdownFilename, readDocument, saveDocument } from '../services/fileService'
+import { loadSettings, updateAutoUpdateSetting } from '../services/settingsService'
 import { buildMarkdownTree, isPathInsideRoot } from '../services/treeService'
+import { checkForUpdatesManually, quitAndInstallUpdate } from '../services/updaterService'
 import type {
   OpenFileResponse,
   OpenFolderResponse,
@@ -9,7 +11,10 @@ import type {
   SaveDocumentRequest
 } from '../../shared/types'
 
-export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): void {
+export function registerIpcHandlers(
+  getMainWindow: () => BrowserWindow | null,
+  onBeforeInstall: () => void
+): void {
   ipcMain.handle('dialog:openFile', async (): Promise<OpenFileResponse | null> => {
     const win = getMainWindow()
     const options: Electron.OpenDialogOptions = {
@@ -133,5 +138,22 @@ export function registerIpcHandlers(getMainWindow: () => BrowserWindow | null): 
     } catch {
       // Ignore malformed URLs
     }
+  })
+
+  ipcMain.handle('settings:get', async () => {
+    return loadSettings()
+  })
+
+  ipcMain.handle('settings:setAutoUpdate', async (_event, enabled: boolean) => {
+    return updateAutoUpdateSetting(enabled)
+  })
+
+  ipcMain.handle('updater:check', async () => {
+    await checkForUpdatesManually()
+  })
+
+  ipcMain.handle('updater:install', () => {
+    onBeforeInstall()
+    quitAndInstallUpdate()
   })
 }

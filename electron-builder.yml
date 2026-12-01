@@ -3,6 +3,10 @@ productName: mdedit
 directories:
   buildResources: build
   output: dist
+publish:
+  - provider: github
+    owner: 0Mercy
+    repo: mdedit
 files:
   - out/**/*
   - package.json

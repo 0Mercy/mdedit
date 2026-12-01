@@ -4,6 +4,7 @@ import path from 'path'
 import { pathToFileURL } from 'url'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc/handlers'
+import { checkForUpdatesOnStartup, initUpdater } from './services/updaterService'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -115,8 +116,15 @@ app.whenReady().then(() => {
     }
   })
 
-  registerIpcHandlers(() => mainWindow)
+  registerIpcHandlers(
+    () => mainWindow,
+    () => {
+      forceClose = true
+    }
+  )
+  initUpdater(() => mainWindow)
   createWindow()
+  void checkForUpdatesOnStartup()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

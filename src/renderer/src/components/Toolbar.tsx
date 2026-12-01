@@ -6,7 +6,8 @@ import {
   PanelLeft,
   Pencil,
   RefreshCw,
-  Save
+  Save,
+  Settings
 } from 'lucide-react'
 import type { ViewMode } from '../../../shared/types'
 
@@ -24,6 +25,8 @@ interface ToolbarProps {
   onChangeViewMode: (mode: ViewMode) => void
   onSave: () => void
   canSave: boolean
+  onOpenSettings: () => void
+  hasDownloadedUpdate: boolean
 }
 
 export function Toolbar({
@@ -39,7 +42,9 @@ export function Toolbar({
   viewMode,
   onChangeViewMode,
   onSave,
-  canSave
+  canSave,
+  onOpenSettings,
+  hasDownloadedUpdate
 }: ToolbarProps) {
   return (
     <header className="toolbar">
@@ -131,6 +136,16 @@ export function Toolbar({
         >
           <Save size={15} />
           <span>保存</span>
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn settings-btn"
+          onClick={onOpenSettings}
+          title="设置与检查更新"
+        >
+          <Settings size={15} />
+          {hasDownloadedUpdate && <span className="update-dot" aria-label="有新版本可安装" />}
         </button>
       </div>
     </header>

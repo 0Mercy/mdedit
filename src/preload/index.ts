@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { MdeditApi, SaveDocumentRequest } from '../shared/types'
+import type { MdeditApi, SaveDocumentRequest, UpdateStatus } from '../shared/types'
 
 const api: MdeditApi = {
   openFileDialog: () => ipcRenderer.invoke('dialog:openFile'),
@@ -15,6 +15,15 @@ const api: MdeditApi = {
     const listener = () => callback()
     ipcRenderer.on('app:close-requested', listener)
     return () => ipcRenderer.removeListener('app:close-requested', listener)
+  },
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setAutoUpdate: (enabled: boolean) => ipcRenderer.invoke('settings:setAutoUpdate', enabled),
+  checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+  installUpdate: () => ipcRenderer.invoke('updater:install'),
+  onUpdateStatus: (callback: (status: UpdateStatus) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, status: UpdateStatus) => callback(status)
+    ipcRenderer.on('updater:status', listener)
+    return () => ipcRenderer.removeListener('updater:status', listener)
   }
 }
 

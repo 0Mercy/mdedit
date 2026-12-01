@@ -67,6 +67,27 @@ export type OpenLinkResponse =
 
 export type UnsavedPromptChoice = 'save' | 'discard' | 'cancel'
 
+export interface AppSettings {
+  autoUpdateEnabled: boolean
+  appVersion: string
+}
+
+export type UpdateState =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error'
+
+export interface UpdateStatus {
+  state: UpdateState
+  version?: string
+  progress?: number
+  message?: string
+}
+
 export interface MdeditApi {
   openFileDialog: () => Promise<OpenFileResponse | null>
   openFolderDialog: () => Promise<OpenFolderResponse | null>
@@ -81,4 +102,9 @@ export interface MdeditApi {
   openExternalUrl: (url: string) => Promise<void>
   confirmCloseResponse: (allowClose: boolean) => void
   onCloseRequested: (callback: () => void) => () => void
+  getSettings: () => Promise<AppSettings>
+  setAutoUpdate: (enabled: boolean) => Promise<AppSettings>
+  checkForUpdates: () => Promise<void>
+  installUpdate: () => Promise<void>
+  onUpdateStatus: (callback: (status: UpdateStatus) => void) => () => void
 }

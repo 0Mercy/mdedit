@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { FileTreeNode, OpenedDocument, ViewMode } from '../../shared/types'
+import type {
+  AppSettings,
+  FileTreeNode,
+  OpenedDocument,
+  UpdateStatus,
+  ViewMode
+} from '../../shared/types'
 import { FileTree } from './components/FileTree'
 import { MarkdownEditor } from './components/MarkdownEditor'
 import { MarkdownPreview } from './components/MarkdownPreview'
@@ -12,6 +18,7 @@ type PendingAction =
   | { type: 'select-file'; filePath: string }
   | { type: 'open-link'; href: string }
   | { type: 'close-window' }
+  | { type: 'install-update' }
 
 interface ToastState {
   id: number
@@ -34,6 +41,12 @@ export function App() {
 
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
   const [conflictOpen, setConflictOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settings, setSettings] = useState<AppSettings>({
+    autoUpdateEnabled: true,
+    appVersion: '0.1.1'
+  })
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
   const [toast, setToast] = useState<ToastState | null>(null)
   const toastTimerRef = useRef<number | null>(null)
 
@@ -108,6 +121,11 @@ export function App() {
     async (action: PendingAction) => {
       if (action.type === 'close-window') {
         window.api.confirmCloseResponse(true)
+        return
+      }
+
+      if (action.type === 'install-update') {
+        await window.api.installUpdate()
         return
       }
 
@@ -210,6 +228,22 @@ export function App() {
       }
     })
   }, [isDirty])
+
+  // Settings & auto-updater subscription
+  useEffect(() => {
+    void window.api.getSettings().then(setSettings)
+    return window.api.onUpdateStatus((status) => {
+      setUpdateStatus(status)
+      if (status.state === 'downloaded') {
+        showToast(`新版本 v${status.version ?? ''} 已下载，可在右上角设置中重启安装`, 'info')
+      }
+    })
+  }, [showToast])
+
+  const handleToggleAutoUpdate = async (enabled: boolean) => {
+    const updated = await window.api.setAutoUpdate(enabled)
+    setSettings(updated)
+  }
 
   const handleUnsavedSave = async () => {
     const action = pendingAction
@@ -315,6 +349,8 @@ export function App() {
         onChangeViewMode={setViewMode}
         onSave={() => void executeSave(false)}
         canSave={activeDoc !== null && isDirty}
+        onOpenSettings={() => setSettingsOpen(true)}
+        hasDownloadedUpdate={updateStatus.state === 'downloaded'}
       />
 
       <div className="workspace">
@@ -438,6 +474,63 @@ export function App() {
             覆盖保存
           </button>
         </Modal>
+      )}
+
+      {settingsOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+          <div className="modal-card">
+            <h2 id="settings-title" className="modal-title">
+              设置与更新
+            </h2>
+            <p className="modal-desc">当前版本：v{settings.appVersion}</p>
+
+            <label className="setting-row">
+              <div className="setting-info">
+                <span className="setting-label">自动检查并下载更新</span>
+                <span className="setting-hint">启动应用时从 GitHub Releases 检查新版本</span>
+              </div>
+              <input
+                type="checkbox"
+                className="toggle-input"
+                checked={settings.autoUpdateEnabled}
+                onChange={(e) => void handleToggleAutoUpdate(e.target.checked)}
+              />
+            </label>
+
+            {updateStatus.message && (
+              <div className={`update-status update-${updateStatus.state}`}>
+                {updateStatus.message}
+              </div>
+            )}
+
+            <div className="modal-actions">
+              <button type="button" className="pill-btn" onClick={() => setSettingsOpen(false)}>
+                关闭
+              </button>
+              {updateStatus.state === 'downloaded' ? (
+                <button
+                  type="button"
+                  className="pill-btn primary-btn"
+                  onClick={() => {
+                    setSettingsOpen(false)
+                    requestAction({ type: 'install-update' })
+                  }}
+                >
+                  立即重启安装
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="pill-btn primary-btn"
+                  disabled={updateStatus.state === 'checking' || updateStatus.state === 'downloading'}
+                  onClick={() => void window.api.checkForUpdates()}
+                >
+                  {updateStatus.state === 'checking' ? '检查中…' : '立即检查更新'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

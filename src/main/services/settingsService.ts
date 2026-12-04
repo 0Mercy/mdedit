@@ -24,6 +24,7 @@ interface StoredSettings {
 
 const DEFAULT_UI_STATE: UiState = {
   sidebarOpen: true,
+  sidebarWidth: 248,
   viewMode: 'preview',
   splitRatio: 0.5
 }
@@ -74,8 +75,14 @@ function normalizeUiState(raw: Partial<UiState> | undefined): UiState {
       ? Math.min(0.8, Math.max(0.2, raw.splitRatio))
       : DEFAULT_UI_STATE.splitRatio
 
+  const sidebarWidth =
+    typeof raw?.sidebarWidth === 'number' && Number.isFinite(raw.sidebarWidth)
+      ? Math.min(640, Math.max(180, Math.round(raw.sidebarWidth)))
+      : DEFAULT_UI_STATE.sidebarWidth
+
   return {
     sidebarOpen: typeof raw?.sidebarOpen === 'boolean' ? raw.sidebarOpen : DEFAULT_UI_STATE.sidebarOpen,
+    sidebarWidth,
     viewMode,
     splitRatio
   }

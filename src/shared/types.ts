@@ -71,6 +71,7 @@ export type UnsavedPromptChoice = 'save' | 'discard' | 'cancel'
 
 export interface UiState {
   sidebarOpen: boolean
+  sidebarWidth: number
   viewMode: ViewMode
   splitRatio: number
 }

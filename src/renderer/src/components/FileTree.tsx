@@ -17,6 +17,7 @@ import type { FileTreeNode, SidebarTab } from '../../../shared/types'
 import type { OutlineItem } from '../utils/outline'
 
 interface FileTreeProps {
+  width: number
   rootDir: string | null
   tree: FileTreeNode[]
   activeFilePath: string | null
@@ -59,6 +60,7 @@ function collectAncestorDirs(
 }
 
 export function FileTree({
+  width,
   rootDir,
   tree,
   activeFilePath,
@@ -108,7 +110,7 @@ export function FileTree({
     outlineItems.length > 0 ? Math.min(...outlineItems.map((i) => i.level)) : 1
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" style={{ width }}>
       <div className="sidebar-header">
         <div className="sidebar-tabs" role="tablist" aria-label="侧边栏视图">
           <button

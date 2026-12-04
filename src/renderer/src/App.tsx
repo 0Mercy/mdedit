@@ -35,6 +35,8 @@ interface ToastState {
 
 export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarWidth, setSidebarWidth] = useState(248)
+  const [isSidebarResizing, setIsSidebarResizing] = useState(false)
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
   const [viewMode, setViewMode] = useState<ViewMode>('preview')
   const [splitRatio, setSplitRatio] = useState(0.5)
@@ -74,9 +76,10 @@ export function App() {
     defaultViewMode: 'preview',
     appVersion: '0.1.4',
     recentFolders: [],
-    uiState: { sidebarOpen: true, viewMode: 'preview', splitRatio: 0.5 }
+    uiState: { sidebarOpen: true, sidebarWidth: 248, viewMode: 'preview', splitRatio: 0.5 }
   })
   const uiHydratedRef = useRef(false)
+  const workspaceRef = useRef<HTMLDivElement | null>(null)
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({ state: 'idle' })
   const [toast, setToast] = useState<ToastState | null>(null)
   const toastTimerRef = useRef<number | null>(null)
@@ -399,6 +402,7 @@ export function App() {
     void window.api.getSettings().then((loaded) => {
       setSettings(loaded)
       setSidebarOpen(loaded.uiState.sidebarOpen)
+      setSidebarWidth(loaded.uiState.sidebarWidth)
       setViewMode(loaded.defaultViewMode)
       setSplitRatio(loaded.uiState.splitRatio)
       if (loaded.outlineDefaultOpen) {
@@ -417,14 +421,14 @@ export function App() {
     })
   }, [showToast])
 
-  // Persist UI layout state (sidebarOpen, viewMode, splitRatio)
+  // Persist UI layout state (sidebarOpen, sidebarWidth, viewMode, splitRatio)
   useEffect(() => {
     if (!uiHydratedRef.current) return
     const timer = window.setTimeout(() => {
-      void window.api.saveUiState({ sidebarOpen, viewMode, splitRatio })
+      void window.api.saveUiState({ sidebarOpen, sidebarWidth, viewMode, splitRatio })
     }, 250)
     return () => window.clearTimeout(timer)
-  }, [sidebarOpen, splitRatio, viewMode])
+  }, [sidebarOpen, sidebarWidth, splitRatio, viewMode])
 
   // Open file passed from OS (file association / double-click)
   useEffect(() => {
@@ -676,6 +680,54 @@ export function App() {
     window.addEventListener('mouseup', onMouseUp)
   }, [])
 
+  const handleStartSidebarResize = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    setIsSidebarResizing(true)
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const workspace = workspaceRef.current
+      if (!workspace) return
+      const rect = workspace.getBoundingClientRect()
+      const maxW = Math.min(640, Math.max(280, rect.width * 0.55))
+      const nextWidth = Math.round(Math.min(maxW, Math.max(180, moveEvent.clientX - rect.left - 8)))
+      setSidebarWidth(nextWidth)
+    }
+
+    const onMouseUp = () => {
+      setIsSidebarResizing(false)
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseup', onMouseUp)
+    }
+
+    window.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('mouseup', onMouseUp)
+  }, [])
+
+  const handleAutoFitSidebar = useCallback(() => {
+    const workspace = workspaceRef.current
+    const sidebar = workspace?.querySelector<HTMLElement>('.sidebar')
+    if (!workspace || !sidebar) return
+
+    const sidebarRect = sidebar.getBoundingClientRect()
+    const labels = sidebar.querySelectorAll<HTMLElement>(
+      '.tree-label, .outline-label, .recent-name'
+    )
+    let neededWidth = 220
+
+    for (const label of labels) {
+      const labelLeft = label.getBoundingClientRect().left - sidebarRect.left
+      const rightBuffer = label.classList.contains('tree-label') ? 56 : 32
+      const candidate = Math.ceil(labelLeft + label.scrollWidth + rightBuffer)
+      if (candidate > neededWidth) {
+        neededWidth = candidate
+      }
+    }
+
+    const maxW = Math.min(640, Math.max(280, workspace.getBoundingClientRect().width * 0.6))
+    setSidebarWidth(Math.min(maxW, Math.max(200, neededWidth)))
+  }, [])
+
   const docKey = activeDoc ? `${activeDoc.path}:${loadVersion}` : 'empty'
 
   return (
@@ -707,30 +759,45 @@ export function App() {
         }
       />
 
-      <div className="workspace">
+      <div
+        ref={workspaceRef}
+        className={`workspace ${isSidebarResizing ? 'is-sidebar-resizing' : ''}`}
+      >
         {sidebarOpen && (
-          <FileTree
-            rootDir={rootDir}
-            tree={tree}
-            activeFilePath={activeDoc?.path ?? null}
-            onSelectFile={(filePath) => requestAction({ type: 'select-file', filePath })}
-            onRequestNewFile={() => requestAction({ type: 'new-file' })}
-            onRequestNewFolder={() => setNewFolderModal({ open: true, name: '' })}
-            onRequestRenameFile={(filePath, currentName) =>
-              setRenameModal({ oldPath: filePath, name: currentName })
-            }
-            onRequestDeleteFile={(filePath, fileName) =>
-              setDeleteModal({ filePath, name: fileName })
-            }
-            recentFolders={settings.recentFolders}
-            onOpenRecentFolder={(dirPath) => requestAction({ type: 'open-recent-folder', dirPath })}
-            onRemoveRecentFolder={(dirPath) => void handleRemoveRecentFolder(dirPath)}
-            onClearRecentFolders={() => void handleClearRecentFolders()}
-            sidebarTab={sidebarTab}
-            onChangeSidebarTab={setSidebarTab}
-            outlineItems={outlineItems}
-            onSelectOutlineLine={handleSelectOutlineLine}
-          />
+          <>
+            <FileTree
+              width={sidebarWidth}
+              rootDir={rootDir}
+              tree={tree}
+              activeFilePath={activeDoc?.path ?? null}
+              onSelectFile={(filePath) => requestAction({ type: 'select-file', filePath })}
+              onRequestNewFile={() => requestAction({ type: 'new-file' })}
+              onRequestNewFolder={() => setNewFolderModal({ open: true, name: '' })}
+              onRequestRenameFile={(filePath, currentName) =>
+                setRenameModal({ oldPath: filePath, name: currentName })
+              }
+              onRequestDeleteFile={(filePath, fileName) =>
+                setDeleteModal({ filePath, name: fileName })
+              }
+              recentFolders={settings.recentFolders}
+              onOpenRecentFolder={(dirPath) => requestAction({ type: 'open-recent-folder', dirPath })}
+              onRemoveRecentFolder={(dirPath) => void handleRemoveRecentFolder(dirPath)}
+              onClearRecentFolders={() => void handleClearRecentFolders()}
+              sidebarTab={sidebarTab}
+              onChangeSidebarTab={setSidebarTab}
+              outlineItems={outlineItems}
+              onSelectOutlineLine={handleSelectOutlineLine}
+            />
+            <div
+              className="sidebar-resizer"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调整左侧目录栏宽度"
+              title="拖动调整目录栏宽度，双击自动适配最长文件名"
+              onMouseDown={handleStartSidebarResize}
+              onDoubleClick={handleAutoFitSidebar}
+            />
+          </>
         )}
 
         <main className="content-area">

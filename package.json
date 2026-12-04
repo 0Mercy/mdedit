@@ -1,6 +1,6 @@
 {
   "name": "mdedit",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Windows 本地 Markdown 查看与编辑器",
   "main": "./out/main/index.js",
   "author": "",

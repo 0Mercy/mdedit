@@ -1,9 +1,21 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { EditorState } from '@codemirror/state'
+import { Compartment, EditorState, Prec } from '@codemirror/state'
 import { EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
-import { useEffect, useRef, type MutableRefObject } from 'react'
+import { GFM } from '@lezer/markdown'
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { livePreviewContextFacet, livePreviewField } from '../editor/livePreview'
+import {
+  filterSlashCommands,
+  handleSmartEnter,
+  indentListCommand,
+  insertMarkdownLink,
+  setHeadingLevel,
+  toggleInlineWrap,
+  toggleTaskOnCurrentLine,
+  type SlashCommand
+} from '../editor/markdownCommands'
 
 export interface EditorScrollHandle {
   scrollToLine: (line: number, atBottom: boolean) => void
@@ -13,13 +25,29 @@ interface MarkdownEditorProps {
   docKey: string
   filePath?: string | null
   value: string
+  liveMode?: boolean
   onChange: (nextValue: string) => void
   onNotify?: (message: string) => void
+  onOpenLink?: (href: string) => void
+  onExpandMermaid?: (source: string) => void
   scrollHandleRef?: MutableRefObject<EditorScrollHandle | null>
   onScrollLine?: (line: number, atBottom: boolean) => void
 }
 
-const lightEditorTheme = EditorView.theme({
+interface SlashMenuState {
+  from: number
+  query: string
+  left: number
+  top: number
+  selectedIndex: number
+}
+
+interface SelectionToolbarState {
+  left: number
+  top: number
+}
+
+const baseEditorTheme = EditorView.theme({
   '&': {
     height: '100%',
     backgroundColor: '#ffffff',
@@ -58,45 +86,270 @@ const lightEditorTheme = EditorView.theme({
   }
 })
 
+const liveEditorTheme = EditorView.theme({
+  '&': {
+    height: '100%',
+    backgroundColor: '#ffffff',
+    color: '#1d1d1f',
+    fontSize: '15.5px'
+  },
+  '.cm-scroller': {
+    overflow: 'auto',
+    fontFamily:
+      '-apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif',
+    lineHeight: '1.78',
+    padding: '28px 0 64px'
+  },
+  '.cm-content': {
+    maxWidth: '800px',
+    margin: '0 auto',
+    padding: '0 32px',
+    caretColor: '#1d1d1f'
+  },
+  '.cm-activeLine': {
+    backgroundColor: 'rgba(0, 0, 0, 0.02)'
+  },
+  '&.cm-focused': {
+    outline: 'none'
+  },
+  '.cm-selectionBackground, ::selection': {
+    backgroundColor: '#dceafe !important'
+  }
+})
+
+function detectSlashTrigger(state: EditorState): { from: number; query: string } | null {
+  const sel = state.selection.main
+  if (!sel.empty) return null
+  const line = state.doc.lineAt(sel.head)
+  const before = state.doc.sliceString(line.from, sel.head)
+  const match = before.match(/(?:^|\s)\/([^\s/]*)$/)
+  if (!match) return null
+  const slashIndex = before.lastIndexOf('/')
+  return {
+    from: line.from + slashIndex,
+    query: match[1] ?? ''
+  }
+}
+
 export function MarkdownEditor({
   docKey,
   filePath,
   value,
+  liveMode = false,
   onChange,
   onNotify,
+  onOpenLink,
+  onExpandMermaid,
   scrollHandleRef,
   onScrollLine
 }: MarkdownEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const viewRef = useRef<EditorView | null>(null)
+
   const onChangeRef = useRef(onChange)
   const onNotifyRef = useRef(onNotify)
+  const onOpenLinkRef = useRef(onOpenLink)
+  const onExpandMermaidRef = useRef(onExpandMermaid)
   const filePathRef = useRef(filePath)
+  const liveModeRef = useRef(liveMode)
   const onScrollLineRef = useRef(onScrollLine)
   const latestValueRef = useRef(value)
 
   onChangeRef.current = onChange
   onNotifyRef.current = onNotify
+  onOpenLinkRef.current = onOpenLink
+  onExpandMermaidRef.current = onExpandMermaid
   filePathRef.current = filePath
+  liveModeRef.current = liveMode
   onScrollLineRef.current = onScrollLine
   latestValueRef.current = value
+
+  const liveContextCompartment = useMemo(() => new Compartment(), [])
+  const themeCompartment = useMemo(() => new Compartment(), [])
+  const gutterCompartment = useMemo(() => new Compartment(), [])
+
+  const [slashMenu, setSlashMenu] = useState<SlashMenuState | null>(null)
+  const slashMenuRef = useRef<SlashMenuState | null>(null)
+  slashMenuRef.current = slashMenu
+
+  const [selectionToolbar, setSelectionToolbar] = useState<SelectionToolbarState | null>(null)
+
+  const slashItems = useMemo(
+    () => (slashMenu ? filterSlashCommands(slashMenu.query) : []),
+    [slashMenu]
+  )
+  const slashItemsRef = useRef<SlashCommand[]>([])
+  slashItemsRef.current = slashItems
+
+  const applySlashCommand = (cmd: SlashCommand) => {
+    const view = viewRef.current
+    const menu = slashMenuRef.current
+    if (!view || !menu) return
+    const head = view.state.selection.main.head
+    view.dispatch({
+      changes: { from: menu.from, to: head, insert: cmd.snippet },
+      selection: { anchor: menu.from + cmd.cursorOffset }
+    })
+    setSlashMenu(null)
+    view.focus()
+  }
+
+  const updateFloatingWidgets = (view: EditorView) => {
+    if (!liveModeRef.current) {
+      setSlashMenu(null)
+      setSelectionToolbar(null)
+      return
+    }
+
+    const hostRect = containerRef.current?.getBoundingClientRect()
+    if (!hostRect) return
+
+    // Slash menu detection
+    const trigger = detectSlashTrigger(view.state)
+    if (trigger) {
+      const coords = view.coordsAtPos(view.state.selection.main.head)
+      if (coords) {
+        const left = Math.min(Math.max(12, coords.left - hostRect.left), Math.max(12, hostRect.width - 250))
+        const top = Math.min(coords.bottom - hostRect.top + 6, Math.max(12, hostRect.height - 280))
+        setSlashMenu((prev) => ({
+          from: trigger.from,
+          query: trigger.query,
+          left,
+          top,
+          selectedIndex: prev && prev.from === trigger.from ? prev.selectedIndex : 0
+        }))
+        setSelectionToolbar(null)
+        return
+      }
+    }
+    setSlashMenu(null)
+
+    // Selection formatting toolbar
+    const sel = view.state.selection.main
+    if (!sel.empty && sel.to - sel.from >= 1 && sel.to - sel.from <= 2000) {
+      const coords = view.coordsAtPos(sel.from)
+      if (coords) {
+        const left = Math.min(
+          Math.max(12, coords.left - hostRect.left),
+          Math.max(12, hostRect.width - 330)
+        )
+        const top = Math.max(8, coords.top - hostRect.top - 42)
+        setSelectionToolbar({ left, top })
+        return
+      }
+    }
+    setSelectionToolbar(null)
+  }
 
   useEffect(() => {
     if (!containerRef.current) return
 
+    const markdownFormattingKeymap = Prec.highest(
+      keymap.of([
+        {
+          key: 'ArrowDown',
+          run: () => {
+            const menu = slashMenuRef.current
+            const items = slashItemsRef.current
+            if (!menu || items.length === 0) return false
+            setSlashMenu({ ...menu, selectedIndex: (menu.selectedIndex + 1) % items.length })
+            return true
+          }
+        },
+        {
+          key: 'ArrowUp',
+          run: () => {
+            const menu = slashMenuRef.current
+            const items = slashItemsRef.current
+            if (!menu || items.length === 0) return false
+            setSlashMenu({
+              ...menu,
+              selectedIndex: (menu.selectedIndex - 1 + items.length) % items.length
+            })
+            return true
+          }
+        },
+        {
+          key: 'Enter',
+          run: (view) => {
+            const menu = slashMenuRef.current
+            const items = slashItemsRef.current
+            if (menu && items.length > 0) {
+              const chosen = items[Math.min(menu.selectedIndex, items.length - 1)]
+              if (chosen) {
+                const head = view.state.selection.main.head
+                view.dispatch({
+                  changes: { from: menu.from, to: head, insert: chosen.snippet },
+                  selection: { anchor: menu.from + chosen.cursorOffset }
+                })
+                setSlashMenu(null)
+                return true
+              }
+            }
+            return handleSmartEnter(view)
+          }
+        },
+        {
+          key: 'Escape',
+          run: () => {
+            if (slashMenuRef.current) {
+              setSlashMenu(null)
+              return true
+            }
+            return false
+          }
+        },
+        { key: 'Tab', run: indentListCommand(false) },
+        { key: 'Shift-Tab', run: indentListCommand(true) },
+        { key: 'Mod-b', run: (v) => toggleInlineWrap(v, '**') },
+        { key: 'Mod-i', run: (v) => toggleInlineWrap(v, '*') },
+        { key: 'Mod-e', run: (v) => toggleInlineWrap(v, '`') },
+        { key: 'Mod-Shift-x', run: (v) => toggleInlineWrap(v, '~~') },
+        { key: 'Mod-k', run: insertMarkdownLink },
+        { key: 'Mod-1', run: (v) => setHeadingLevel(v, 1) },
+        { key: 'Mod-2', run: (v) => setHeadingLevel(v, 2) },
+        { key: 'Mod-3', run: (v) => setHeadingLevel(v, 3) },
+        { key: 'Mod-0', run: (v) => setHeadingLevel(v, 0) },
+        { key: 'Mod-Enter', run: toggleTaskOnCurrentLine }
+      ])
+    )
+
     const state = EditorState.create({
       doc: latestValueRef.current,
       extensions: [
-        lineNumbers(),
+        gutterCompartment.of(liveModeRef.current ? [] : lineNumbers()),
         highlightActiveLine(),
         highlightSelectionMatches(),
         search({ top: true }),
         history(),
+        markdownFormattingKeymap,
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
-        markdown(),
+        markdown({ extensions: GFM }),
         EditorView.lineWrapping,
-        lightEditorTheme,
+        themeCompartment.of(liveModeRef.current ? liveEditorTheme : baseEditorTheme),
+        liveContextCompartment.of(
+          livePreviewContextFacet.of({
+            enabled: liveModeRef.current,
+            filePath: filePathRef.current ?? null,
+            onOpenLink: (href) => onOpenLinkRef.current?.(href),
+            onExpandMermaid: (source) => onExpandMermaidRef.current?.(source)
+          })
+        ),
+        livePreviewField,
         EditorView.domEventHandlers({
+          mousedown(event) {
+            if (!liveModeRef.current) return false
+            if (!(event.metaKey || event.ctrlKey)) return false
+            const target = event.target as HTMLElement | null
+            const linkEl = target?.closest<HTMLElement>('.cm-live-link[data-href]')
+            const href = linkEl?.dataset.href
+            if (href && onOpenLinkRef.current) {
+              event.preventDefault()
+              onOpenLinkRef.current(href)
+              return true
+            }
+            return false
+          },
           paste(event, editorView) {
             const items = event.clipboardData?.items
             if (!items) return false
@@ -138,6 +391,9 @@ export function MarkdownEditor({
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString())
           }
+          if (update.docChanged || update.selectionSet) {
+            updateFloatingWidgets(update.view)
+          }
         })
       ]
     })
@@ -172,6 +428,7 @@ export function MarkdownEditor({
     }
 
     const handleScroll = () => {
+      setSelectionToolbar(null)
       const maxScroll = scroller.scrollHeight - scroller.clientHeight
       if (maxScroll <= 0 || scroller.scrollTop <= 0) {
         onScrollLineRef.current?.(1, false)
@@ -183,7 +440,8 @@ export function MarkdownEditor({
       }
       const block = view.lineBlockAtHeight(scroller.scrollTop)
       const lineNumber = view.state.doc.lineAt(block.from).number
-      const frac = block.height > 0 ? Math.max(0, Math.min(1, (scroller.scrollTop - block.top) / block.height)) : 0
+      const frac =
+        block.height > 0 ? Math.max(0, Math.min(1, (scroller.scrollTop - block.top) / block.height)) : 0
       onScrollLineRef.current?.(lineNumber + frac, false)
     }
     scroller.addEventListener('scroll', handleScroll, { passive: true })
@@ -193,12 +451,38 @@ export function MarkdownEditor({
       if (scrollHandleRef) {
         scrollHandleRef.current = null
       }
+      setSlashMenu(null)
+      setSelectionToolbar(null)
       view.destroy()
       viewRef.current = null
     }
-  }, [docKey, scrollHandleRef])
+  }, [docKey, gutterCompartment, liveContextCompartment, scrollHandleRef, themeCompartment])
 
-  // Sync external reloads (e.g. conflict reload) without recreating EditorView if docKey is unchanged
+  // Reconfigure liveMode & filePath dynamically without resetting undo history
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    view.dispatch({
+      effects: [
+        gutterCompartment.reconfigure(liveMode ? [] : lineNumbers()),
+        themeCompartment.reconfigure(liveMode ? liveEditorTheme : baseEditorTheme),
+        liveContextCompartment.reconfigure(
+          livePreviewContextFacet.of({
+            enabled: liveMode,
+            filePath: filePath ?? null,
+            onOpenLink: (href) => onOpenLinkRef.current?.(href),
+            onExpandMermaid: (source) => onExpandMermaidRef.current?.(source)
+          })
+        )
+      ]
+    })
+    if (!liveMode) {
+      setSlashMenu(null)
+      setSelectionToolbar(null)
+    }
+  }, [filePath, gutterCompartment, liveContextCompartment, liveMode, themeCompartment])
+
+  // Sync external updates (e.g. undo/redo, preview checkbox, external watch)
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
@@ -210,5 +494,118 @@ export function MarkdownEditor({
     }
   }, [value])
 
-  return <div ref={containerRef} className="editor-container" />
+  const runToolbarAction = (fn: (view: EditorView) => void) => {
+    const view = viewRef.current
+    if (!view) return
+    fn(view)
+    view.focus()
+  }
+
+  return (
+    <div className={`editor-shell ${liveMode ? 'is-live-mode' : ''}`}>
+      <div ref={containerRef} className="editor-container" />
+
+      {liveMode && selectionToolbar && (
+        <div
+          className="selection-toolbar"
+          style={{ left: selectionToolbar.left, top: selectionToolbar.top }}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <button
+            type="button"
+            className="sel-tool-btn"
+            onClick={() => runToolbarAction((v) => setHeadingLevel(v, 1))}
+            title="一级标题 (Cmd/Ctrl+1)"
+          >
+            H1
+          </button>
+          <button
+            type="button"
+            className="sel-tool-btn"
+            onClick={() => runToolbarAction((v) => setHeadingLevel(v, 2))}
+            title="二级标题 (Cmd/Ctrl+2)"
+          >
+            H2
+          </button>
+          <button
+            type="button"
+            className="sel-tool-btn"
+            onClick={() => runToolbarAction((v) => setHeadingLevel(v, 3))}
+            title="三级标题 (Cmd/Ctrl+3)"
+          >
+            H3
+          </button>
+          <span className="sel-tool-sep" />
+          <button
+            type="button"
+            className="sel-tool-btn"
+            onClick={() => runToolbarAction((v) => toggleInlineWrap(v, '**'))}
+            title="加粗 (Cmd/Ctrl+B)"
+          >
+            <strong>B</strong>
+          </button>
+          <button
+            type="button"
+            className="sel-tool-btn"
+            onClick={() => runToolbarAction((v) => toggleInlineWrap(v, '*'))}
+            title="斜体 (Cmd/Ctrl+I)"
+          >
+            <em>I</em>
+          </button>
+          <button
+            type="button"
+            className="sel-tool-btn"
+            onClick={() => runToolbarAction((v) => toggleInlineWrap(v, '~~'))}
+            title="删除线 (Cmd/Ctrl+Shift+X)"
+          >
+            <s>S</s>
+          </button>
+          <button
+            type="button"
+            className="sel-tool-btn"
+            onClick={() => runToolbarAction((v) => toggleInlineWrap(v, '`'))}
+            title="行内代码 (Cmd/Ctrl+E)"
+          >
+            {'</>'}
+          </button>
+          <button
+            type="button"
+            className="sel-tool-btn"
+            onClick={() => runToolbarAction((v) => toggleInlineWrap(v, '$'))}
+            title="行内公式"
+          >
+            $x$
+          </button>
+          <button
+            type="button"
+            className="sel-tool-btn"
+            onClick={() => runToolbarAction((v) => insertMarkdownLink(v))}
+            title="链接 (Cmd/Ctrl+K)"
+          >
+            链接
+          </button>
+        </div>
+      )}
+
+      {liveMode && slashMenu && slashItems.length > 0 && (
+        <div
+          className="slash-menu"
+          style={{ left: slashMenu.left, top: slashMenu.top }}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {slashItems.map((cmd, index) => (
+            <button
+              key={cmd.id}
+              type="button"
+              className={`slash-item ${index === slashMenu.selectedIndex ? 'is-selected' : ''}`}
+              onClick={() => applySlashCommand(cmd)}
+            >
+              <span className="slash-item-label">{cmd.label}</span>
+              <span className="slash-item-hint">{cmd.hint}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }

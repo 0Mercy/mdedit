@@ -7,6 +7,7 @@ import type {
   UpdateStatus,
   ViewMode
 } from '../../shared/types'
+import { DiagramModal } from './components/DiagramModal'
 import { FileTree } from './components/FileTree'
 import { MarkdownEditor, type EditorScrollHandle } from './components/MarkdownEditor'
 import { MarkdownPreview, type PreviewScrollHandle } from './components/MarkdownPreview'
@@ -55,6 +56,7 @@ export function App() {
   const [externalModifiedDoc, setExternalModifiedDoc] = useState<OpenedDocument | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [updateAvailablePromptOpen, setUpdateAvailablePromptOpen] = useState(false)
+  const [expandedMermaid, setExpandedMermaid] = useState<string | null>(null)
   const [newFileModal, setNewFileModal] = useState<{ open: boolean; name: string }>({
     open: false,
     name: ''
@@ -922,10 +924,10 @@ export function App() {
             </div>
           ) : (
             <div ref={panesRef} className={`panes panes-${viewMode} ${isResizing ? 'is-resizing' : ''}`}>
-              {(viewMode === 'split' || viewMode === 'editor') && (
+              {(viewMode === 'split' || viewMode === 'editor' || viewMode === 'live') && (
                 <section
                   className="pane pane-editor"
-                  aria-label="源码编辑"
+                  aria-label={viewMode === 'live' ? '实时编辑' : '源码编辑'}
                   style={
                     viewMode === 'split' ? { flex: `0 0 ${splitRatio * 100}%` } : undefined
                   }
@@ -934,8 +936,17 @@ export function App() {
                     docKey={docKey}
                     filePath={activeDoc.path}
                     value={content}
+                    liveMode={viewMode === 'live'}
                     onChange={(next) => updateContentWithHistory(next, true)}
                     onNotify={(msg) => showToast(msg, 'error')}
+                    onOpenLink={(href) => {
+                      if (/^(https?:|mailto:)/i.test(href)) {
+                        void window.api.openExternalUrl(href)
+                      } else if (!href.startsWith('#')) {
+                        requestAction({ type: 'open-link', href })
+                      }
+                    }}
+                    onExpandMermaid={(source) => setExpandedMermaid(source)}
                     scrollHandleRef={editorScrollHandleRef}
                     onScrollLine={handleEditorScrollLine}
                   />
@@ -966,6 +977,7 @@ export function App() {
                       void executeSave(false, nextContent)
                     }}
                     onOpenRelativeLink={(href) => requestAction({ type: 'open-link', href })}
+                    onExpandMermaid={(source) => setExpandedMermaid(source)}
                     onNotify={(msg) => showToast(msg, 'error')}
                     scrollHandleRef={previewScrollHandleRef}
                     onScrollLine={handlePreviewScrollLine}
@@ -1093,6 +1105,13 @@ export function App() {
                 </button>
                 <button
                   type="button"
+                  className={`seg-btn ${settings.defaultViewMode === 'live' ? 'is-active' : ''}`}
+                  onClick={() => void handleChangeDefaultViewMode('live')}
+                >
+                  实时编辑
+                </button>
+                <button
+                  type="button"
                   className={`seg-btn ${settings.defaultViewMode === 'split' ? 'is-active' : ''}`}
                   onClick={() => void handleChangeDefaultViewMode('split')}
                 >
@@ -1103,7 +1122,7 @@ export function App() {
                   className={`seg-btn ${settings.defaultViewMode === 'editor' ? 'is-active' : ''}`}
                   onClick={() => void handleChangeDefaultViewMode('editor')}
                 >
-                  仅编辑
+                  源码
                 </button>
               </div>
             </div>
@@ -1304,6 +1323,10 @@ export function App() {
             立即下载
           </button>
         </Modal>
+      )}
+
+      {expandedMermaid !== null && (
+        <DiagramModal source={expandedMermaid} onClose={() => setExpandedMermaid(null)} />
       )}
 
       {isDragOver && (

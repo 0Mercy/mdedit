@@ -39,6 +39,7 @@ interface MarkdownPreviewProps {
   onChangeContent?: (nextContent: string) => void
   onSaveContent?: (nextContent: string) => void
   onOpenRelativeLink: (href: string) => void
+  onExpandMermaid?: (source: string) => void
   onNotify: (message: string) => void
   scrollHandleRef?: MutableRefObject<PreviewScrollHandle | null>
   onScrollLine?: (line: number, atBottom: boolean) => void
@@ -75,6 +76,7 @@ export function MarkdownPreview({
   onChangeContent,
   onSaveContent,
   onOpenRelativeLink,
+  onExpandMermaid,
   onNotify,
   scrollHandleRef,
   onScrollLine
@@ -108,6 +110,20 @@ export function MarkdownPreview({
           if (!cancelled) {
             node.innerHTML = svg
             node.classList.add('is-rendered')
+            if (onExpandMermaid) {
+              const btn = document.createElement('button')
+              btn.type = 'button'
+              btn.className = 'cm-live-widget-btn preview-mermaid-expand'
+              btn.textContent = '全屏'
+              btn.addEventListener('click', (e) => {
+                e.stopPropagation()
+                onExpandMermaid(code)
+              })
+              btn.addEventListener('dblclick', (e) => {
+                e.stopPropagation()
+              })
+              node.appendChild(btn)
+            }
           }
         } catch (err) {
           if (!cancelled) {
@@ -121,7 +137,7 @@ export function MarkdownPreview({
     return () => {
       cancelled = true
     }
-  }, [blocks, editing])
+  }, [blocks, editing, onExpandMermaid])
 
   // Reset inline edit state when switching documents
   useEffect(() => {

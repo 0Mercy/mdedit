@@ -9,7 +9,8 @@ import {
   Pencil,
   RefreshCw,
   Save,
-  Settings
+  Settings,
+  Sparkles
 } from 'lucide-react'
 import type { UpdateStatus, ViewMode } from '../../../shared/types'
 
@@ -108,12 +109,21 @@ export function Toolbar({
         <div className="segmented" role="group" aria-label="视图模式">
           <button
             type="button"
-            className={`seg-btn ${viewMode === 'editor' ? 'is-active' : ''}`}
-            onClick={() => onChangeViewMode('editor')}
-            title="仅编辑"
+            className={`seg-btn ${viewMode === 'preview' ? 'is-active' : ''}`}
+            onClick={() => onChangeViewMode('preview')}
+            title="仅预览"
           >
-            <Pencil size={14} />
-            <span>仅编辑</span>
+            <Eye size={14} />
+            <span>仅预览</span>
+          </button>
+          <button
+            type="button"
+            className={`seg-btn ${viewMode === 'live' ? 'is-active' : ''}`}
+            onClick={() => onChangeViewMode('live')}
+            title="实时编辑（所见即所得，光标处显露源码）"
+          >
+            <Sparkles size={14} />
+            <span>实时编辑</span>
           </button>
           <button
             type="button"
@@ -126,12 +136,12 @@ export function Toolbar({
           </button>
           <button
             type="button"
-            className={`seg-btn ${viewMode === 'preview' ? 'is-active' : ''}`}
-            onClick={() => onChangeViewMode('preview')}
-            title="仅预览"
+            className={`seg-btn ${viewMode === 'editor' ? 'is-active' : ''}`}
+            onClick={() => onChangeViewMode('editor')}
+            title="仅源码"
           >
-            <Eye size={14} />
-            <span>仅预览</span>
+            <Pencil size={14} />
+            <span>源码</span>
           </button>
         </div>
 

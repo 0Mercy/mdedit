@@ -89,7 +89,9 @@ function normalizeUiState(raw: Partial<UiState> | undefined): UiState {
 }
 
 function normalizeViewMode(mode: unknown, fallback: ViewMode = 'preview'): ViewMode {
-  return mode === 'editor' || mode === 'preview' || mode === 'split' ? mode : fallback
+  return mode === 'editor' || mode === 'preview' || mode === 'split' || mode === 'live'
+    ? mode
+    : fallback
 }
 
 function toAppSettings(stored: StoredSettings): AppSettings {

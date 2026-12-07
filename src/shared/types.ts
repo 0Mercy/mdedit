@@ -1,4 +1,4 @@
-export type ViewMode = 'split' | 'editor' | 'preview'
+export type ViewMode = 'preview' | 'live' | 'split' | 'editor'
 
 export type SidebarTab = 'files' | 'outline'
 

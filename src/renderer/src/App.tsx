@@ -39,7 +39,7 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useState(248)
   const [isSidebarResizing, setIsSidebarResizing] = useState(false)
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('files')
-  const [viewMode, setViewMode] = useState<ViewMode>('preview')
+  const [viewMode, setViewMode] = useState<ViewMode>('live')
   const [splitRatio, setSplitRatio] = useState(0.5)
   const [isResizing, setIsResizing] = useState(false)
   const [isDragOver, setIsDragOver] = useState(false)
@@ -76,10 +76,10 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>({
     autoUpdateEnabled: false,
     outlineDefaultOpen: false,
-    defaultViewMode: 'preview',
-    appVersion: '0.1.4',
+    defaultViewMode: 'live',
+    appVersion: '0.1.6',
     recentFolders: [],
-    uiState: { sidebarOpen: true, sidebarWidth: 248, viewMode: 'preview', splitRatio: 0.5 }
+    uiState: { sidebarOpen: true, sidebarWidth: 248, viewMode: 'live', splitRatio: 0.5 }
   })
   const uiHydratedRef = useRef(false)
   const workspaceRef = useRef<HTMLDivElement | null>(null)

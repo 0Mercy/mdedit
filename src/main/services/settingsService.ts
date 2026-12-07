@@ -25,7 +25,7 @@ interface StoredSettings {
 const DEFAULT_UI_STATE: UiState = {
   sidebarOpen: true,
   sidebarWidth: 248,
-  viewMode: 'preview',
+  viewMode: 'live',
   splitRatio: 0.5
 }
 
@@ -65,10 +65,7 @@ function normalizeRecentList(list: unknown): string[] {
 }
 
 function normalizeUiState(raw: Partial<UiState> | undefined): UiState {
-  const viewMode: ViewMode =
-    raw?.viewMode === 'editor' || raw?.viewMode === 'preview' || raw?.viewMode === 'split'
-      ? raw.viewMode
-      : DEFAULT_UI_STATE.viewMode
+  const viewMode: ViewMode = normalizeViewMode(raw?.viewMode, DEFAULT_UI_STATE.viewMode)
 
   const splitRatio =
     typeof raw?.splitRatio === 'number' && Number.isFinite(raw.splitRatio)
@@ -88,14 +85,14 @@ function normalizeUiState(raw: Partial<UiState> | undefined): UiState {
   }
 }
 
-function normalizeViewMode(mode: unknown, fallback: ViewMode = 'preview'): ViewMode {
+function normalizeViewMode(mode: unknown, fallback: ViewMode = 'live'): ViewMode {
   return mode === 'editor' || mode === 'preview' || mode === 'split' || mode === 'live'
     ? mode
     : fallback
 }
 
 function toAppSettings(stored: StoredSettings): AppSettings {
-  const defaultViewMode = normalizeViewMode(stored.defaultViewMode, 'preview')
+  const defaultViewMode = normalizeViewMode(stored.defaultViewMode, 'live')
   return {
     autoUpdateEnabled: stored.autoUpdateEnabled ?? false,
     outlineDefaultOpen: stored.outlineDefaultOpen ?? false,
@@ -127,7 +124,7 @@ export async function updateOutlineDefaultOpenSetting(enabled: boolean): Promise
 
 export async function updateDefaultViewModeSetting(mode: ViewMode): Promise<AppSettings> {
   const stored = await readStoredSettings()
-  stored.defaultViewMode = normalizeViewMode(mode, 'preview')
+  stored.defaultViewMode = normalizeViewMode(mode, 'live')
   await writeStoredSettings(stored)
   return toAppSettings(stored)
 }

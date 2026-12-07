@@ -7,6 +7,7 @@ import { registerIpcHandlers } from './ipc/handlers'
 import { isMarkdownFilename } from './services/fileService'
 import { loadWindowBounds, saveWindowBounds } from './services/settingsService'
 import { checkForUpdatesOnStartup, initUpdater } from './services/updaterService'
+import { WorkspaceWatcher } from './services/watchService'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -23,6 +24,7 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow: BrowserWindow | null = null
 let forceClose = false
 let pendingOpenFilePath: string | null = extractMarkdownPathFromArgv(process.argv)
+const workspaceWatcher = new WorkspaceWatcher(() => mainWindow)
 
 function extractMarkdownPathFromArgv(argv: string[]): string | null {
   for (const arg of argv.slice(1)) {
@@ -152,7 +154,12 @@ async function createWindow(): Promise<void> {
     mainWindow?.webContents.send('app:close-requested')
   })
 
+  mainWindow.on('focus', () => {
+    workspaceWatcher.checkNow()
+  })
+
   mainWindow.on('closed', () => {
+    workspaceWatcher.setTargets(null, null, null)
     mainWindow = null
   })
 
@@ -224,7 +231,8 @@ if (gotSingleInstanceLock) {
       const target = pendingOpenFilePath
       pendingOpenFilePath = null
       return target
-    }
+    },
+    workspaceWatcher
   )
   initUpdater(() => mainWindow)
   void createWindow()
@@ -240,6 +248,7 @@ if (gotSingleInstanceLock) {
 }
 
 app.on('window-all-closed', () => {
+  workspaceWatcher.dispose()
   if (process.platform !== 'darwin') {
     app.quit()
   }

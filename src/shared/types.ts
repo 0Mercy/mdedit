@@ -113,6 +113,15 @@ export type ExportPdfResponse =
   | { ok: true; outputPath: string }
   | { ok: false; canceled?: boolean; message?: string }
 
+export type ExternalFileChangeEvent =
+  | { kind: 'modified'; path: string; document: OpenedDocument }
+  | { kind: 'deleted'; path: string }
+
+export interface ExternalTreeChangeEvent {
+  rootDir: string
+  tree: FileTreeNode[]
+}
+
 export type OpenDroppedResponse =
   | { ok: true; kind: 'folder'; rootDir: string; tree: FileTreeNode[]; recentFolders: string[] }
   | {
@@ -182,6 +191,13 @@ export interface MdeditApi {
   setOutlineDefaultOpen: (enabled: boolean) => Promise<AppSettings>
   setDefaultViewMode: (mode: ViewMode) => Promise<AppSettings>
   saveUiState: (partial: Partial<UiState>) => Promise<void>
+  setWatchedTargets: (
+    filePath: string | null,
+    fileMtimeMs: number | null,
+    rootDir: string | null
+  ) => Promise<void>
+  onExternalFileChanged: (callback: (event: ExternalFileChangeEvent) => void) => () => void
+  onExternalTreeChanged: (callback: (event: ExternalTreeChangeEvent) => void) => () => void
   checkForUpdates: () => Promise<void>
   downloadUpdate: () => Promise<void>
   installUpdate: () => Promise<void>

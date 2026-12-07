@@ -1,5 +1,13 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { MdeditApi, SaveDocumentRequest, UiState, UpdateStatus, ViewMode } from '../shared/types'
+import type {
+  ExternalFileChangeEvent,
+  ExternalTreeChangeEvent,
+  MdeditApi,
+  SaveDocumentRequest,
+  UiState,
+  UpdateStatus,
+  ViewMode
+} from '../shared/types'
 
 const api: MdeditApi = {
   openFileDialog: () => ipcRenderer.invoke('dialog:openFile'),
@@ -47,6 +55,23 @@ const api: MdeditApi = {
   setDefaultViewMode: (mode: ViewMode) =>
     ipcRenderer.invoke('settings:setDefaultViewMode', mode),
   saveUiState: (partial: Partial<UiState>) => ipcRenderer.invoke('settings:saveUiState', partial),
+  setWatchedTargets: (
+    filePath: string | null,
+    fileMtimeMs: number | null,
+    rootDir: string | null
+  ) => ipcRenderer.invoke('watch:setTargets', filePath, fileMtimeMs, rootDir),
+  onExternalFileChanged: (callback: (event: ExternalFileChangeEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: ExternalFileChangeEvent) =>
+      callback(payload)
+    ipcRenderer.on('file:external-changed', listener)
+    return () => ipcRenderer.removeListener('file:external-changed', listener)
+  },
+  onExternalTreeChanged: (callback: (event: ExternalTreeChangeEvent) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: ExternalTreeChangeEvent) =>
+      callback(payload)
+    ipcRenderer.on('tree:external-changed', listener)
+    return () => ipcRenderer.removeListener('tree:external-changed', listener)
+  },
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   downloadUpdate: () => ipcRenderer.invoke('updater:download'),
   installUpdate: () => ipcRenderer.invoke('updater:install'),

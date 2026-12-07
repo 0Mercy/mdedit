@@ -26,6 +26,7 @@ import {
   downloadAvailableUpdate,
   quitAndInstallUpdate
 } from '../services/updaterService'
+import type { WorkspaceWatcher } from '../services/watchService'
 import type {
   CreateFolderResponse,
   DeleteFileResponse,
@@ -46,7 +47,8 @@ import type {
 export function registerIpcHandlers(
   getMainWindow: () => BrowserWindow | null,
   onBeforeInstall: () => void,
-  consumePendingOpenFile: () => string | null
+  consumePendingOpenFile: () => string | null,
+  workspaceWatcher: WorkspaceWatcher
 ): void {
   const openFileWithTree = async (filePath: string): Promise<OpenFileResponse> => {
     const rootDir = path.dirname(filePath)
@@ -104,7 +106,11 @@ export function registerIpcHandlers(
   })
 
   ipcMain.handle('file:save', async (_event, req: SaveDocumentRequest) => {
-    return saveDocument(req)
+    const res = await saveDocument(req)
+    if (res.ok) {
+      workspaceWatcher.notifyInternalWrite(req.path, res.mtimeMs)
+    }
+    return res
   })
 
   ipcMain.handle('tree:read', async (_event, rootDir: string) => {
@@ -317,6 +323,18 @@ export function registerIpcHandlers(
   ipcMain.handle('settings:saveUiState', async (_event, partial: Partial<UiState>) => {
     await saveUiStateSetting(partial)
   })
+
+  ipcMain.handle(
+    'watch:setTargets',
+    (
+      _event,
+      filePath: string | null,
+      fileMtimeMs: number | null,
+      rootDir: string | null
+    ) => {
+      workspaceWatcher.setTargets(filePath, fileMtimeMs, rootDir)
+    }
+  )
 
   ipcMain.handle(
     'folder:create',

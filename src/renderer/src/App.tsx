@@ -52,6 +52,7 @@ export function App() {
 
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
   const [conflictOpen, setConflictOpen] = useState(false)
+  const [externalModifiedDoc, setExternalModifiedDoc] = useState<OpenedDocument | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [updateAvailablePromptOpen, setUpdateAvailablePromptOpen] = useState(false)
   const [newFileModal, setNewFileModal] = useState<{ open: boolean; name: string }>({
@@ -95,6 +96,12 @@ export function App() {
   const lastEditTimeRef = useRef(0)
   const contentRef = useRef(content)
   contentRef.current = content
+  const savedContentRef = useRef(savedContent)
+  savedContentRef.current = savedContent
+  const activeDocRef = useRef(activeDoc)
+  activeDocRef.current = activeDoc
+  const rootDirRef = useRef(rootDir)
+  rootDirRef.current = rootDir
 
   const isDirty = activeDoc !== null && content !== savedContent
 
@@ -442,6 +449,63 @@ export function App() {
     })
   }, [requestAction])
 
+  // Watch currently open file & root folder for external changes
+  useEffect(() => {
+    void window.api.setWatchedTargets(
+      activeDoc?.path ?? null,
+      activeDoc?.mtimeMs ?? null,
+      rootDir
+    )
+  }, [activeDoc?.path, activeDoc?.mtimeMs, rootDir])
+
+  useEffect(() => {
+    const offFile = window.api.onExternalFileChanged((event) => {
+      const currentDoc = activeDocRef.current
+      if (!currentDoc || currentDoc.path !== event.path) return
+
+      if (event.kind === 'deleted') {
+        showToast('当前文件已在外部被删除或移动（编辑内容已保留）', 'error')
+        return
+      }
+
+      const incoming = event.document
+      if (incoming.content === contentRef.current) {
+        setActiveDoc((prev) =>
+          prev && prev.path === incoming.path
+            ? { ...prev, mtimeMs: incoming.mtimeMs, size: incoming.size }
+            : prev
+        )
+        setSavedContent(incoming.content)
+        return
+      }
+
+      const currentlyDirty = contentRef.current !== savedContentRef.current
+      if (!currentlyDirty) {
+        undoStackRef.current.push(contentRef.current)
+        if (undoStackRef.current.length > 100) undoStackRef.current.shift()
+        redoStackRef.current = []
+        setActiveDoc(incoming)
+        setContent(incoming.content)
+        setSavedContent(incoming.content)
+        setExternalModifiedDoc(null)
+        showToast('检测到外部修改，已自动刷新', 'info')
+      } else {
+        setExternalModifiedDoc(incoming)
+      }
+    })
+
+    const offTree = window.api.onExternalTreeChanged((event) => {
+      if (rootDirRef.current === event.rootDir) {
+        setTree(event.tree)
+      }
+    })
+
+    return () => {
+      offFile()
+      offTree()
+    }
+  }, [showToast])
+
   const handleToggleAutoUpdate = async (enabled: boolean) => {
     const updated = await window.api.setAutoUpdate(enabled)
     setSettings(updated)
@@ -754,9 +818,16 @@ export function App() {
         onExportPdf={() => void handleExportPdf()}
         canExportPdf={activeDoc !== null}
         onOpenSettings={() => setSettingsOpen(true)}
-        hasDownloadedUpdate={
-          updateStatus.state === 'available' || updateStatus.state === 'downloaded'
-        }
+        updateStatus={updateStatus}
+        onUpdateAction={() => {
+          if (updateStatus.state === 'downloaded') {
+            requestAction({ type: 'install-update' })
+          } else if (updateStatus.state === 'available') {
+            setUpdateAvailablePromptOpen(true)
+          } else {
+            setSettingsOpen(true)
+          }
+        }}
       />
 
       <div
@@ -942,6 +1013,33 @@ export function App() {
           </button>
           <button type="button" className="pill-btn danger-btn" onClick={() => void handleForceOverwrite()}>
             覆盖保存
+          </button>
+        </Modal>
+      )}
+
+      {externalModifiedDoc && (
+        <Modal
+          title="检测到文件在外部被修改"
+          description={`“${externalModifiedDoc.name}”在磁盘上的内容已变更，且你当前有未保存的编辑。是否重新加载磁盘最新版本？`}
+        >
+          <button
+            type="button"
+            className="pill-btn"
+            onClick={() => setExternalModifiedDoc(null)}
+          >
+            保留当前编辑
+          </button>
+          <button
+            type="button"
+            className="pill-btn primary-btn"
+            onClick={() => {
+              const nextDoc = externalModifiedDoc
+              setExternalModifiedDoc(null)
+              applyDocument(nextDoc)
+              showToast('已重新加载磁盘最新版本', 'info')
+            }}
+          >
+            重新加载最新版本
           </button>
         </Modal>
       )}

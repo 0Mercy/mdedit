@@ -1,4 +1,5 @@
 import {
+  ArrowDownCircle,
   Columns2,
   Eye,
   FileDown,
@@ -10,7 +11,7 @@ import {
   Save,
   Settings
 } from 'lucide-react'
-import type { ViewMode } from '../../../shared/types'
+import type { UpdateStatus, ViewMode } from '../../../shared/types'
 
 interface ToolbarProps {
   sidebarOpen: boolean
@@ -29,7 +30,8 @@ interface ToolbarProps {
   onExportPdf: () => void
   canExportPdf: boolean
   onOpenSettings: () => void
-  hasDownloadedUpdate: boolean
+  updateStatus: UpdateStatus
+  onUpdateAction: () => void
 }
 
 export function Toolbar({
@@ -49,7 +51,8 @@ export function Toolbar({
   onExportPdf,
   canExportPdf,
   onOpenSettings,
-  hasDownloadedUpdate
+  updateStatus,
+  onUpdateAction
 }: ToolbarProps) {
   return (
     <header className="toolbar">
@@ -154,6 +157,32 @@ export function Toolbar({
           <FileDown size={15} />
         </button>
 
+        {(updateStatus.state === 'available' ||
+          updateStatus.state === 'downloading' ||
+          updateStatus.state === 'downloaded') && (
+          <button
+            type="button"
+            className="pill-btn update-pill-btn"
+            onClick={onUpdateAction}
+            title={
+              updateStatus.state === 'available'
+                ? `发现新版本 v${updateStatus.version ?? ''}，点击查看或下载`
+                : updateStatus.state === 'downloading'
+                  ? '正在下载新版本'
+                  : '新版本已下载，点击重启安装'
+            }
+          >
+            <ArrowDownCircle size={14} />
+            <span>
+              {updateStatus.state === 'available'
+                ? `新版 v${updateStatus.version ?? ''}`
+                : updateStatus.state === 'downloading'
+                  ? `下载中 ${updateStatus.progress ?? 0}%`
+                  : '重启安装新版'}
+            </span>
+          </button>
+        )}
+
         <button
           type="button"
           className="icon-btn settings-btn"
@@ -161,7 +190,9 @@ export function Toolbar({
           title="设置与检查更新"
         >
           <Settings size={15} />
-          {hasDownloadedUpdate && <span className="update-dot" aria-label="有新版本可安装" />}
+          {(updateStatus.state === 'available' || updateStatus.state === 'downloaded') && (
+            <span className="update-dot" aria-label="有新版本可更新" />
+          )}
         </button>
       </div>
     </header>

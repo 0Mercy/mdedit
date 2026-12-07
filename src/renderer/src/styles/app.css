@@ -808,6 +808,16 @@ body,
   position: relative;
 }
 
+.update-pill-btn {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.update-pill-btn:hover {
+  background: #d1fae5;
+}
+
 .update-dot {
   position: absolute;
   top: 4px;

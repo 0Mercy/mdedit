@@ -34,6 +34,13 @@ interface ToastState {
   message: string
 }
 
+const defaultViewOptions: { mode: ViewMode; label: string; hint: string }[] = [
+  { mode: 'preview', label: '仅预览', hint: '阅读排版后的文档' },
+  { mode: 'live', label: '实时编辑', hint: '直接编辑排版后的正文' },
+  { mode: 'split', label: '双栏', hint: '同时看源码和预览' },
+  { mode: 'editor', label: '源码', hint: '编辑 Markdown 源文本' }
+]
+
 export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [sidebarWidth, setSidebarWidth] = useState(248)
@@ -1090,42 +1097,26 @@ export function App() {
               />
             </label>
 
-            <div className="setting-row">
-              <div className="setting-info">
-                <span className="setting-label">默认打开视图</span>
-                <span className="setting-hint">启动应用时默认进入的编辑/预览模式</span>
+            <fieldset className="view-mode-settings">
+              <legend className="setting-label">默认打开视图</legend>
+              <p className="setting-hint">启动应用时使用的视图</p>
+              <div className="view-mode-options">
+                {defaultViewOptions.map(({ mode, label, hint }) => (
+                  <label key={mode} className="view-mode-option">
+                    <input
+                      type="radio"
+                      name="default-view-mode"
+                      checked={settings.defaultViewMode === mode}
+                      onChange={() => void handleChangeDefaultViewMode(mode)}
+                    />
+                    <span className="setting-info">
+                      <span className="setting-label">{label}</span>
+                      <span className="setting-hint">{hint}</span>
+                    </span>
+                  </label>
+                ))}
               </div>
-              <div className="segmented" role="group" aria-label="默认打开视图">
-                <button
-                  type="button"
-                  className={`seg-btn ${settings.defaultViewMode === 'preview' ? 'is-active' : ''}`}
-                  onClick={() => void handleChangeDefaultViewMode('preview')}
-                >
-                  仅预览
-                </button>
-                <button
-                  type="button"
-                  className={`seg-btn ${settings.defaultViewMode === 'live' ? 'is-active' : ''}`}
-                  onClick={() => void handleChangeDefaultViewMode('live')}
-                >
-                  实时编辑
-                </button>
-                <button
-                  type="button"
-                  className={`seg-btn ${settings.defaultViewMode === 'split' ? 'is-active' : ''}`}
-                  onClick={() => void handleChangeDefaultViewMode('split')}
-                >
-                  双栏
-                </button>
-                <button
-                  type="button"
-                  className={`seg-btn ${settings.defaultViewMode === 'editor' ? 'is-active' : ''}`}
-                  onClick={() => void handleChangeDefaultViewMode('editor')}
-                >
-                  源码
-                </button>
-              </div>
-            </div>
+            </fieldset>
 
             {updateStatus.message && (
               <div className={`update-status update-${updateStatus.state}`}>

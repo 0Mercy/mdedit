@@ -2,7 +2,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { markdown } from '@codemirror/lang-markdown'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, Prec } from '@codemirror/state'
-import { EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
+import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
 import { GFM } from '@lezer/markdown'
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { livePreviewContextFacet, livePreviewField } from '../editor/livePreview'
@@ -106,9 +106,6 @@ const liveEditorTheme = EditorView.theme({
     padding: '0 32px',
     caretColor: '#1d1d1f'
   },
-  '.cm-activeLine': {
-    backgroundColor: 'rgba(0, 0, 0, 0.02)'
-  },
   '&.cm-focused': {
     outline: 'none'
   },
@@ -195,7 +192,7 @@ export function MarkdownEditor({
   }
 
   const updateFloatingWidgets = (view: EditorView) => {
-    if (!liveModeRef.current) {
+    if (!liveModeRef.current || !view.hasFocus) {
       setSlashMenu(null)
       setSelectionToolbar(null)
       return
@@ -314,11 +311,19 @@ export function MarkdownEditor({
       ])
     )
 
+    let selectingWithMouse = false
+    let floatingFrame = 0
+    const scheduleFloatingWidgets = (view: EditorView) => {
+      cancelAnimationFrame(floatingFrame)
+      if (!selectingWithMouse) {
+        floatingFrame = requestAnimationFrame(() => updateFloatingWidgets(view))
+      }
+    }
+
     const state = EditorState.create({
       doc: latestValueRef.current,
       extensions: [
-        gutterCompartment.of(liveModeRef.current ? [] : lineNumbers()),
-        highlightActiveLine(),
+        gutterCompartment.of(liveModeRef.current ? drawSelection() : [lineNumbers(), highlightActiveLine()]),
         highlightSelectionMatches(),
         search({ top: true }),
         history(),
@@ -391,8 +396,8 @@ export function MarkdownEditor({
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString())
           }
-          if (update.docChanged || update.selectionSet) {
-            updateFloatingWidgets(update.view)
+          if (update.docChanged || update.selectionSet || update.focusChanged) {
+            scheduleFloatingWidgets(update.view)
           }
         })
       ]
@@ -405,6 +410,20 @@ export function MarkdownEditor({
 
     viewRef.current = view
     const scroller = view.scrollDOM
+    const beginMouseSelection = (event: MouseEvent) => {
+      if (event.button !== 0 || !liveModeRef.current) return
+      selectingWithMouse = true
+      cancelAnimationFrame(floatingFrame)
+      setSelectionToolbar(null)
+    }
+    const endMouseSelection = () => {
+      if (!selectingWithMouse) return
+      selectingWithMouse = false
+      scheduleFloatingWidgets(view)
+    }
+    view.contentDOM.addEventListener('mousedown', beginMouseSelection)
+    window.addEventListener('mouseup', endMouseSelection)
+    window.addEventListener('blur', endMouseSelection)
 
     if (scrollHandleRef) {
       scrollHandleRef.current = {
@@ -448,6 +467,10 @@ export function MarkdownEditor({
 
     return () => {
       scroller.removeEventListener('scroll', handleScroll)
+      view.contentDOM.removeEventListener('mousedown', beginMouseSelection)
+      window.removeEventListener('mouseup', endMouseSelection)
+      window.removeEventListener('blur', endMouseSelection)
+      cancelAnimationFrame(floatingFrame)
       if (scrollHandleRef) {
         scrollHandleRef.current = null
       }
@@ -464,7 +487,7 @@ export function MarkdownEditor({
     if (!view) return
     view.dispatch({
       effects: [
-        gutterCompartment.reconfigure(liveMode ? [] : lineNumbers()),
+        gutterCompartment.reconfigure(liveMode ? drawSelection() : [lineNumbers(), highlightActiveLine()]),
         themeCompartment.reconfigure(liveMode ? liveEditorTheme : baseEditorTheme),
         liveContextCompartment.reconfigure(
           livePreviewContextFacet.of({

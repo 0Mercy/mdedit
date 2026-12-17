@@ -1413,10 +1413,15 @@ body,
   background: #f6f6f8;
 }
 
+/* CodeMirror measures block widgets by their boxes. Keep vertical spacing inside them. */
+.cm-live-hr-block {
+  padding: 12px 0;
+}
+
 .cm-live-hr {
   border: none;
   border-top: 1px solid var(--border-light);
-  margin: 12px 0;
+  margin: 0;
 }
 
 .cm-live-bullet {
@@ -1435,7 +1440,7 @@ body,
 }
 
 .cm-live-image-block {
-  margin: 8px 0;
+  padding: 8px 0;
 }
 
 .cm-live-image-inline {
@@ -1452,14 +1457,13 @@ body,
 }
 
 .cm-live-math-block {
-  margin: 10px 0;
-  padding: 6px 0;
+  padding: 16px 0;
   text-align: center;
   overflow-x: auto;
 }
 
 .cm-live-table-wrap {
-  margin: 10px 0;
+  padding: 10px 0;
   cursor: pointer;
   border-radius: var(--radius-sm);
 }
@@ -1468,9 +1472,12 @@ body,
   outline: 1px solid #cbd5e1;
 }
 
+.cm-live-mermaid-block {
+  padding: 12px 0;
+}
+
 .cm-live-mermaid-wrap {
   position: relative;
-  margin: 12px 0;
   padding: 14px;
   background: #fafafa;
   border: 1px solid var(--border-light);

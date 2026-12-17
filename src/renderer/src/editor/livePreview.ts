@@ -41,10 +41,13 @@ class HrWidget extends WidgetType {
     return true
   }
   toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div')
+    wrap.className = 'cm-live-hr-block'
     const hr = document.createElement('hr')
     hr.className = 'cm-live-hr'
-    enableWidgetSource(hr, view)
-    return hr
+    wrap.appendChild(hr)
+    enableWidgetSource(wrap, view)
+    return wrap
   }
 }
 
@@ -129,6 +132,8 @@ class ImageWidget extends WidgetType {
     img.alt = this.alt
     img.loading = 'lazy'
     img.className = 'cm-live-img'
+    img.addEventListener('load', () => view.requestMeasure(), { once: true })
+    img.addEventListener('error', () => view.requestMeasure(), { once: true })
     wrap.appendChild(img)
     enableWidgetSource(wrap, view)
     return wrap
@@ -206,6 +211,8 @@ class MermaidWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
+    const block = document.createElement('div')
+    block.className = 'cm-live-mermaid-block'
     const wrap = document.createElement('div')
     wrap.className = 'cm-live-mermaid-wrap'
 
@@ -257,19 +264,22 @@ class MermaidWidget extends WidgetType {
           mermaidSvgCache.set(this.code, svg)
           if (canvas.isConnected) {
             canvas.innerHTML = svg
+            view.requestMeasure()
           }
         })
         .catch((err) => {
           if (canvas.isConnected) {
             const msg = err instanceof Error ? err.message : 'Mermaid 语法错误'
             canvas.innerHTML = `<pre class="mermaid-error">${msg.replace(/</g, '&lt;')}</pre>`
+            view.requestMeasure()
           }
         })
     }
 
     wrap.appendChild(actions)
     wrap.appendChild(canvas)
-    return wrap
+    block.appendChild(wrap)
+    return block
   }
 
   ignoreEvent(): boolean {

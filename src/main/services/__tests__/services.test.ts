@@ -106,3 +106,23 @@ test('buildMarkdownTree filters non-markdown files and empty directories', async
     await fs.rm(tmpDir, { recursive: true, force: true })
   }
 })
+
+test('nested Markdown documents use only their GitHub origin for issue links', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mdedit-origin-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  await fs.mkdir(path.join(root, '.git'))
+  await fs.mkdir(path.join(root, 'docs'))
+  const file = path.join(root, 'docs', 'sample.md')
+  await fs.writeFile(file, '#123')
+  for (const [url, expected] of [
+    ['git@github.com:owner/project.git', 'owner/project'],
+    ['https://github.com/example/another.git', 'example/another'],
+    ['https://example.org/owner/project.git', undefined]
+  ]) {
+    await fs.writeFile(path.join(root, '.git', 'config'),
+      '[remote "upstream"]\n url = https://github.com/other/repo.git\n[remote "origin"]\n url = ' + url)
+    const result = await readDocument(file)
+    assert.ok(result.ok)
+    assert.equal(result.document.repository, expected)
+  }
+})

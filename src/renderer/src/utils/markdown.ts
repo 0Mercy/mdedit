@@ -1,7 +1,8 @@
+import { githubSyntax, type GitHubBlock, type GitHubInline } from './github'
 import DOMPurify from 'dompurify'
 import hljs from 'highlight.js'
 import katex from 'katex'
-import { Marked, type TokenizerAndRendererExtension, type Tokens } from 'marked'
+import { Marked, type Links, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 
 export interface RenderedMarkdownBlock {
   startLine: number
@@ -9,7 +10,7 @@ export interface RenderedMarkdownBlock {
   html: string
 }
 
-const ALERT_LABELS: Record<string, string> = {
+export const ALERT_LABELS: Record<string, string> = {
   note: 'Note',
   tip: 'Tip',
   important: 'Important',
@@ -62,7 +63,7 @@ const inlineMathExtension: TokenizerAndRendererExtension = {
   tokenizer(src: string) {
     const match = src.match(/^\$(?!\$)([^$\n]+?)\$(?!\d)/)
     if (!match) return undefined
-    const tex = match[1].trim()
+    const tex = inlineMathSource(match[1])
     if (!tex) return undefined
     return {
       type: 'inlineMath',
@@ -77,6 +78,11 @@ const inlineMathExtension: TokenizerAndRendererExtension = {
       throwOnError: false
     })
   }
+}
+
+export function inlineMathSource(source: string): string {
+  const tex = source.trim()
+  return tex.length > 1 && tex.startsWith('`') && tex.endsWith('`') ? tex.slice(1, -1) : tex
 }
 
 function getDirName(filePath: string): string {
@@ -109,11 +115,87 @@ export function resolveLocalImageSrc(href: string, currentFilePath: string | nul
   return `mdedit-local://asset?base=${encodeURIComponent(baseDir)}&src=${encodeURIComponent(href)}`
 }
 
+// Live tables share the document's link destinations and footnote numbering.
+export function applyGitHubInline(content: string, inline: GitHubInline[], start = 0): string {
+  let pos = 0
+  let text = ''
+  for (const item of inline) {
+    if (item.autolink || item.from < start || item.to > start + content.length) continue
+    text += content.slice(pos, item.from - start)
+    if (item.id) {
+      text += `<sup id="${item.id}"><a href="${item.href}">${item.text}</a></sup>`
+    } else if (item.emoji) {
+      text += item.text
+    } else {
+      text += `<a href="${escapeAttr(item.href!)}">${escapeHtml(item.text)}</a>`
+    }
+    pos = item.to - start
+  }
+  return text + content.slice(pos)
+}
+
 export function renderMarkdownBlocks(
   content: string,
-  currentFilePath: string | null
+  currentFilePath: string | null,
+  repository?: string,
+  parentLinks?: Links
 ): RenderedMarkdownBlock[] {
-  const slugCounts = new Map<string, number>()
+  const syntax = githubSyntax(content, repository)
+  const links = parentLinks ? { ...parentLinks, ...syntax.links } : syntax.links
+  const result: RenderedMarkdownBlock[] = []
+  const slugs = new Map<string, number>()
+  let pos = 0
+  let line = 1
+  let index = 0
+  function renderUntil(end: number) {
+    if (pos === end) return
+    const first = index
+    while (index < syntax.inline.length && syntax.inline[index].from < end) index++
+    const text = applyGitHubInline(content.slice(pos, end), syntax.inline.slice(first, index), pos)
+    for (const block of renderSection(text, currentFilePath, slugs, links)) {
+      result.push({ ...block, startLine: line + block.startLine - 1, endLine: line + block.endLine - 1 })
+    }
+    line += text.split('\n').length - 1
+    pos = end
+  }
+  for (const block of syntax.blocks) {
+    renderUntil(block.from)
+    const startLine = line
+    line += content.slice(block.from, block.to).split('\n').length - 1
+    result.push({ startLine, endLine: line, html: renderGitHubBlock(block, syntax.notes, currentFilePath, repository, links) })
+    pos = block.to
+  }
+  renderUntil(content.length)
+  return result
+}
+
+export function renderGitHubBlock(
+  block: GitHubBlock,
+  notes: ReturnType<typeof githubSyntax>['notes'],
+  filePath: string | null,
+  repository: string | undefined,
+  links: Links
+): string {
+  const body = renderMarkdownBlocks(block.body, filePath, repository, links).map(b => b.html).join('')
+  if (block.note) {
+    const { number, references } = notes.get(block.note)!
+    const links = Array.from({ length: references }, (_, i) =>
+      `<a href="#fnref-${number}-${i + 1}" aria-label="返回引用 ${i + 1}">↩${references > 1 ? i + 1 : ''}</a>`
+    ).join(' ')
+    return `<div class="gh-note" id="fn-${number}"><strong>${number}.</strong><div>${body}</div>${links}</div>`
+  }
+  const summary = new Marked().parseInline(block.summary ?? '') as string
+  return `<details${block.open ? ' open' : ''}><summary>${DOMPurify.sanitize(summary, {
+    ALLOWED_TAGS: ['strong', 'em', 'code', 'b', 'i', 's'], ALLOWED_ATTR: []
+  })}</summary>${body}</details>`
+}
+
+export function renderSection(
+  content: string,
+  currentFilePath: string | null,
+  slugCounts: Map<string, number>,
+  links: Links
+): RenderedMarkdownBlock[] {
 
   const renderer = new Marked({
     gfm: true,
@@ -139,6 +221,10 @@ export function renderMarkdownBlocks(
       },
       code({ text, lang }: Tokens.Code): string {
         const language = (lang ?? '').trim().split(/\s+/)[0].toLowerCase()
+        if (language === 'math') {
+          const rendered = katex.renderToString(text, { displayMode: true, throwOnError: false })
+          return `<div class="katex-block">${rendered}</div>\n`
+        }
         if (language === 'mermaid') {
           return `<div class="mermaid-block" data-mermaid="${escapeAttr(text)}"><pre class="mermaid-source">${escapeHtml(text)}</pre></div>\n`
         }
@@ -164,11 +250,23 @@ export function renderMarkdownBlocks(
     }
   })
 
-  const tokens = renderer.lexer(content)
+  const lexer = new renderer.Lexer(renderer.defaults)
+  Object.assign(lexer.tokens.links, links)
+  const tokens = lexer.lex(content)
   let currentLine = 1
+  let cursor = 0
   const blocks: RenderedMarkdownBlock[] = []
 
   for (const token of tokens) {
+    // Reference definitions are consumed by Marked without emitting a token.
+    if (!content.startsWith(token.raw, cursor)) {
+      const next = content.indexOf(token.raw, cursor)
+      if (next >= 0) {
+        currentLine += content.slice(cursor, next).split('\n').length - 1
+        cursor = next
+      }
+    }
+    cursor += token.raw.length
     const startLine = currentLine
     const lineBreaks = token.raw.match(/\n/g)?.length ?? 0
     currentLine += lineBreaks

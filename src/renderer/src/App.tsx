@@ -564,7 +564,7 @@ export function App() {
     const previewEl = document.querySelector<HTMLElement>('.preview-container .markdown-body')
     const bodyHtml = previewEl
       ? previewEl.innerHTML
-      : renderMarkdownBlocks(content, activeDoc.path)
+      : renderMarkdownBlocks(content, activeDoc.path, activeDoc.repository)
           .map((b) => `<div class="md-block">${b.html}</div>`)
           .join('\n')
 
@@ -942,6 +942,7 @@ export function App() {
                   <MarkdownEditor
                     docKey={docKey}
                     filePath={activeDoc.path}
+                    repository={activeDoc.repository}
                     value={content}
                     liveMode={viewMode === 'live'}
                     onChange={(next) => updateContentWithHistory(next, true)}
@@ -978,6 +979,7 @@ export function App() {
                     docKey={docKey}
                     content={content}
                     filePath={activeDoc.path}
+                    repository={activeDoc.repository}
                     onChangeContent={(next) => updateContentWithHistory(next, false)}
                     onSaveContent={(nextContent) => {
                       updateContentWithHistory(nextContent, false)

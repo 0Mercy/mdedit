@@ -12,6 +12,7 @@ export interface FileTreeNode {
 }
 
 export interface OpenedDocument {
+  repository?: string
   path: string
   name: string
   content: string

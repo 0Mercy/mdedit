@@ -1,13 +1,18 @@
 import { syntaxTree } from '@codemirror/language'
 import { Facet, type Range, StateEffect, StateField } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
-import DOMPurify from 'dompurify'
+import hljs from 'highlight.js'
 import katex from 'katex'
-import { Marked } from 'marked'
+import { toggleTaskCheckboxInMarkdown } from '../utils/markdownEdit'
+import { githubSyntax } from '../utils/github'
 import mermaid from 'mermaid'
-import { resolveLocalImageSrc } from '../utils/markdown'
+import {
+  ALERT_LABELS, applyGitHubInline, inlineMathSource, renderGitHubBlock, renderMarkdownBlocks,
+  renderSection, resolveLocalImageSrc, slugifyHeading
+} from '../utils/markdown'
 
 export interface LivePreviewContext {
+  repository?: string
   enabled: boolean
   filePath: string | null
   onOpenLink?: (href: string) => void
@@ -33,8 +38,6 @@ function ensureMermaidInit(): void {
   })
   mermaidInitDone = true
 }
-
-const tableMarked = new Marked({ gfm: true, breaks: false })
 
 class HrWidget extends WidgetType {
   eq(): boolean {
@@ -166,32 +169,164 @@ class MathWidget extends WidgetType {
   }
 }
 
-class TableWidget extends WidgetType {
-  readonly raw: string
+// CodeMirror can recycle offscreen widgets. Store disclosure state per document view.
+const disclosures = new WeakMap<EditorView, Map<string, boolean>>()
 
-  constructor(raw: string) {
+class RenderedBlock extends WidgetType {
+  constructor(readonly html: string, readonly className: string, readonly length: number) {
     super()
-    this.raw = raw
   }
 
-  eq(other: TableWidget): boolean {
-    return this.raw === other.raw
+  eq(other: RenderedBlock): boolean {
+    return this.html === other.html && this.className === other.className && this.length === other.length
   }
 
   toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('div')
-    wrap.className = 'cm-live-table-wrap markdown-body'
-    const rawHtml = tableMarked.parse(this.raw) as string
-    wrap.innerHTML = DOMPurify.sanitize(rawHtml, {
-      USE_PROFILES: { html: true }
+    wrap.className = this.className + ' markdown-body'
+    wrap.innerHTML = this.html
+    const observer = new ResizeObserver(() => view.requestMeasure())
+    observer.observe(wrap)
+    this.observer = observer
+    if (wrap.querySelector('details')) {
+      const states = disclosures.get(view) ?? new Map<string, boolean>()
+      disclosures.set(view, states)
+      // The widget isn't mounted until toDOM returns.
+      queueMicrotask(() => {
+        if (!wrap.isConnected) return
+        const start = view.posAtDOM(wrap)
+        wrap.querySelectorAll('details').forEach((details, index) => {
+          const key = start + ':' + index + ':' + details.querySelector('summary')?.textContent
+          details.open = states.get(key) ?? details.open
+          details.addEventListener('toggle', () => {
+            states.set(key, details.open)
+            view.requestMeasure()
+          })
+        })
+      })
+    }
+    wrap.addEventListener('click', event => {
+      const target = event.target as Element
+      if (target instanceof HTMLInputElement && target.type === 'checkbox') {
+        const index = Array.from(wrap.querySelectorAll('input[type="checkbox"]')).indexOf(target)
+        const start = view.posAtDOM(wrap)
+        const doc = view.state.doc
+        const before = doc.sliceString(start, start + this.length)
+        const updated = toggleTaskCheckboxInMarkdown(before, index)
+        if (updated) {
+          let offset = 0
+          while (offset < before.length && updated[offset] === before[offset]) offset++
+          if (offset < before.length) {
+            view.dispatch({ changes: { from: start + offset, to: start + offset + 1, insert: updated[offset] } })
+          }
+        }
+        return
+      }
+      const link = target.closest('a')
+      if (!link) return
+      event.preventDefault()
+      const href = link.getAttribute('href')
+      if (href) view.state.facet(livePreviewContextFacet).onOpenLink?.(href)
     })
     enableWidgetSource(wrap, view)
     return wrap
   }
 
-  ignoreEvent(): boolean {
-    return false
+  private observer?: ResizeObserver
+  destroy() {
+    this.observer?.disconnect()
   }
+}
+
+class InlineLabel extends WidgetType {
+  constructor(readonly text: string, readonly className: string, readonly href?: string) {
+    super()
+  }
+
+  eq(other: InlineLabel): boolean {
+    return this.text === other.text && this.className === other.className && this.href === other.href
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const el = document.createElement(this.href ? 'sup' : 'span')
+    el.className = this.className
+    el.textContent = this.text
+    const href = this.href
+    if (href) {
+      el.title = '跳转到脚注 ' + this.text
+      el.addEventListener('click', () => view.state.facet(livePreviewContextFacet).onOpenLink?.(href))
+    }
+    return el
+  }
+}
+
+export function jumpToAnchor(view: EditorView, hash: string): boolean {
+  let id = hash.slice(1)
+  try { id = decodeURIComponent(id) } catch { /* literal percent sign */ }
+  if (!id || id.includes('"')) return false
+  const state = view.state
+  const ctx = state.facet(livePreviewContextFacet)
+  const blocks = renderMarkdownBlocks(state.doc.toString(), ctx.filePath, ctx.repository)
+  const target = blocks.find(block => block.html.includes(` id="${id}"`)) ??
+    blocks.find(block => block.html.includes(` id="${slugifyHeading(id)}"`))
+  if (!target) return false
+  const position = state.doc.line(target.startLine).from
+  view.dispatch({ effects: EditorView.scrollIntoView(position, { y: 'start' }) })
+  view.requestMeasure({
+    read: () => view.contentDOM.querySelector<HTMLElement>('#' + CSS.escape(id)),
+    write: element => {
+      if (!element) return
+      for (let node = element.parentElement; node && node !== view.contentDOM; node = node.parentElement) {
+        if (node instanceof HTMLDetailsElement) node.open = true
+      }
+      element.scrollIntoView({ block: 'nearest' })
+    }
+  })
+  return true
+}
+
+// Reuse token offsets as the surrounding document changes. Cache only small snippets.
+interface CodeSpan {
+  from: number
+  to: number
+  className: string
+}
+
+const highlightedSnippets = new Map<string, CodeSpan[]>()
+
+function highlightCode(text: string, language: string, offset: number, decos: Range<Decoration>[]) {
+  if (!language || !hljs.getLanguage(language)) return
+  const key = language + '\n' + text
+  let spans = highlightedSnippets.get(key)
+  if (!spans) {
+    spans = codeSpans(text, language)
+    if (text.length <= 16384) {
+      if (highlightedSnippets.size >= 64) {
+        highlightedSnippets.delete(highlightedSnippets.keys().next().value!)
+      }
+      highlightedSnippets.set(key, spans)
+    }
+  }
+  for (const span of spans) {
+    decos.push(Decoration.mark({ class: span.className }).range(offset + span.from, offset + span.to))
+  }
+}
+
+function codeSpans(text: string, language: string): CodeSpan[] {
+  const template = document.createElement('template')
+  template.innerHTML = hljs.highlight(text, { language }).value
+  const spans: CodeSpan[] = []
+  let pos = 0
+  function walk(node: Node) {
+    const start = pos
+    if (node.nodeType === Node.TEXT_NODE) pos += node.textContent?.length ?? 0
+    else for (const child of node.childNodes) walk(child)
+    if (node instanceof HTMLElement && node.className && pos > start) {
+      spans.push({ className: node.className, from: start, to: pos })
+    }
+  }
+  walk(template.content)
+  return spans
 }
 
 class MermaidWidget extends WidgetType {
@@ -297,6 +432,7 @@ function editWidgetSource(view: EditorView, position: number): void {
 function enableWidgetSource(wrap: HTMLElement, view: EditorView): void {
   wrap.title = '双击编辑源码'
   wrap.addEventListener('dblclick', (event) => {
+    if ((event.target as Element).closest('a, summary, input')) return
     event.preventDefault()
     event.stopPropagation()
     editWidgetSource(view, view.posAtDOM(wrap) + 1)
@@ -336,11 +472,45 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
     atoms.push(range)
   }
 
+  const fullText = doc.toString()
+  const syntax = githubSyntax(fullText, ctx.repository)
+  function referenceTarget(raw: string): string {
+    const label = raw.match(/^!?\[([\s\S]*?)\](?:\[([^\]]*)\])?$/)
+    if (!label) return ''
+    const key = (label[2] || label[1]).trim().replace(/\s+/g, ' ').toLowerCase()
+    return syntax.links[key]?.href ?? ''
+  }
+  for (const block of syntax.blocks) {
+    codeBlockRanges.push(block)
+    if (!showSource(block.from, block.to)) {
+      const html = renderGitHubBlock(block, syntax.notes, ctx.filePath, ctx.repository, syntax.links)
+      addReplace(block.from, block.to, Decoration.replace({
+        widget: new RenderedBlock(html, 'cm-github-block', block.to - block.from), block: true
+      }))
+    }
+  }
+
+  let blockIndex = 0
+  const inlineTags: { name: string; from: number; to: number; parent?: number }[] = []
   syntaxTree(viewState).iterate({
     enter(node) {
       const name = node.name
+      while (blockIndex < syntax.blocks.length && syntax.blocks[blockIndex].to <= node.from) blockIndex++
+      const block = syntax.blocks[blockIndex]
+      if (block && node.from >= block.from && node.to <= block.to && name !== 'Document') return false
 
       // Headings
+      if (name.startsWith('SetextHeading')) {
+        const mark = node.node.getChild('HeaderMark')
+        if (!mark) return
+        const level = name.slice(-1)
+        const underline = doc.lineAt(mark.from)
+        for (let n = doc.lineAt(node.from).number; n < underline.number; n++) {
+          decos.push(Decoration.line({ class: `cm-live-heading cm-live-h${level}` }).range(doc.line(n).from))
+        }
+        addReplace(underline.from - 1, underline.to, Decoration.replace({}))
+        return
+      }
       if (name.startsWith('ATXHeading')) {
         const level = Number(name.slice('ATXHeading'.length)) || 1
         const line = doc.lineAt(node.from)
@@ -373,6 +543,13 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
         for (let ln = startLn; ln <= endLn; ln++) {
           const l = doc.line(ln)
           decos.push(Decoration.line({ class: quoteClass }).range(l.from))
+          if (alertKind && ln === startLn) {
+            const marker = l.text.match(/^\s*>\s*\[!\w+\]/)!
+            addReplace(l.from, l.from + marker[0].length, Decoration.replace({
+              widget: new InlineLabel(ALERT_LABELS[alertKind], 'markdown-alert-title')
+            }))
+            continue
+          }
           const qMatch = l.text.match(/^([ \t]*(?:>[ \t]?)+)/)
           if (qMatch) addReplace(l.from, l.from + qMatch[1].length, Decoration.replace({}))
         }
@@ -424,9 +601,9 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
       if (name === 'FencedCode') {
         codeBlockRanges.push({ from: node.from, to: node.to })
         const infoNode = node.node.getChild('CodeInfo')
-        const lang = infoNode ? doc.sliceString(infoNode.from, infoNode.to).trim().toLowerCase() : ''
+        const lang = infoNode ? doc.sliceString(infoNode.from, infoNode.to).trim().toLowerCase().split(/\s+/)[0] : ''
 
-        if (lang === 'mermaid') {
+        if (lang === 'mermaid' || lang === 'math') {
           if (!showSource(node.from, node.to)) {
             const codeTextNode = node.node.getChild('CodeText')
             const code = codeTextNode ? doc.sliceString(codeTextNode.from, codeTextNode.to) : ''
@@ -435,7 +612,8 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
               node.from,
               node.to,
               Decoration.replace({
-                widget: new MermaidWidget(code, editPos, ctx.onExpandMermaid),
+                widget: lang === 'math' ? new MathWidget(code, true)
+                  : new MermaidWidget(code, editPos, ctx.onExpandMermaid),
                 block: true
               })
             )
@@ -449,7 +627,10 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
           const l = doc.line(ln)
           decos.push(Decoration.line({ class: 'cm-live-codeblock' }).range(l.from))
         }
-        if (lang !== 'mermaid') {
+        if (lang !== 'mermaid' && lang !== 'math') {
+          for (const code of node.node.getChildren('CodeText')) {
+            highlightCode(doc.sliceString(code.from, code.to), lang, code.from, decos)
+          }
           for (const mark of node.node.getChildren('CodeMark')) {
             const fence = doc.lineAt(mark.from)
             addReplace(mark.from, fence.to, Decoration.replace({}))
@@ -463,10 +644,14 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
         codeBlockRanges.push({ from: node.from, to: node.to })
         if (!showSource(node.from, node.to)) {
           const raw = doc.sliceString(node.from, node.to)
+          const text = applyGitHubInline(raw, syntax.inline, node.from)
           addReplace(
             node.from,
             node.to,
-            Decoration.replace({ widget: new TableWidget(raw), block: true })
+            Decoration.replace({ widget: new RenderedBlock(
+              renderSection(text, ctx.filePath, new Map(), syntax.links).map(b => b.html).join(''),
+              'cm-live-table-wrap', raw.length
+            ), block: true })
           )
           return false
         }
@@ -476,8 +661,8 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
       // Images
       if (name === 'Image') {
         const urlNode = node.node.getChild('URL')
-        const rawUrl = urlNode ? doc.sliceString(urlNode.from, urlNode.to).trim() : ''
         const rawText = doc.sliceString(node.from, node.to)
+        const rawUrl = urlNode ? doc.sliceString(urlNode.from, urlNode.to).trim() : referenceTarget(rawText)
         const altMatch = rawText.match(/^!\[([^\]]*)\]/)
         const alt = altMatch ? altMatch[1] : ''
         const line = doc.lineAt(node.from)
@@ -496,6 +681,34 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
             return false
           }
 
+        }
+        return false
+      }
+
+      // Only paired, attribute-free formatting tags may become editor marks.
+      if (name === 'HTMLTag') {
+        const tag = doc.sliceString(node.from, node.to).match(/^<(\/?)(sub|sup|kbd|ins|del|b|i|strong|em)>$/i)
+        if (!tag) return false
+        const tagName = tag[2].toLowerCase()
+        const parent = node.node.parent?.from
+        if (!tag[1]) {
+          inlineTags.push({ name: tagName, parent, from: node.from, to: node.to })
+        } else {
+          const start = inlineTags.at(-1)
+          if (start && start.name === tagName && start.parent === parent) {
+            inlineTags.pop()
+            if (start.to < node.from) {
+              addReplace(start.from, start.to, Decoration.replace({}))
+              decos.push(Decoration.mark({ tagName }).range(start.to, node.from))
+              addReplace(node.from, node.to, Decoration.replace({}))
+            }
+          }
+        }
+        return false
+      }
+      if (name === 'Comment' || name === 'CommentBlock') {
+        if (doc.sliceString(node.from, node.to).trimEnd().endsWith('-->') && !showSource(node.from, node.to)) {
+          addReplace(node.from, node.to, Decoration.replace({}))
         }
         return false
       }
@@ -526,6 +739,9 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
       }
 
       if (name === 'InlineCode') {
+        if (fullText[node.from - 1] === '$' && fullText[node.to] === '$' &&
+            fullText[node.from - 2] !== '\\' && fullText[node.from - 2] !== '$' &&
+            !/\d/.test(fullText[node.to + 1] ?? '') && !/[\n$]/.test(fullText.slice(node.from, node.to))) return false
         codeBlockRanges.push({ from: node.from, to: node.to })
         decos.push(Decoration.mark({ class: 'cm-live-inline-code' }).range(node.from, node.to))
         for (const m of node.node.getChildren('CodeMark')) {
@@ -534,9 +750,20 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
         return false
       }
 
+      if (name === 'Autolink') {
+        const label = doc.sliceString(node.from + 1, node.to - 1)
+        const href = label.includes('@') && !label.includes(':') ? 'mailto:' + label : label
+        addReplace(node.from, node.from + 1, Decoration.replace({}))
+        addReplace(node.to - 1, node.to, Decoration.replace({}))
+        decos.push(Decoration.mark({ class: 'cm-live-link', attributes: { 'data-href': href } }).range(node.from, node.to))
+        return false
+      }
       if (name === 'Link') {
+        // Lezer may parse a defined footnote as a reference-style link.
+        if (doc.sliceString(node.from, node.from + 2) === '[^') return false
         const urlNode = node.node.getChild('URL')
-        const url = urlNode ? doc.sliceString(urlNode.from, urlNode.to) : ''
+        const url = urlNode ? doc.sliceString(urlNode.from, urlNode.to) : referenceTarget(doc.sliceString(node.from, node.to))
+        if (!urlNode && !url) return
         decos.push(
           Decoration.mark({
             class: 'cm-live-link',
@@ -556,7 +783,6 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
   })
 
   // Scan LaTeX block math ($$...$$) & inline math ($...$) outside code blocks/inline code
-  const fullText = doc.toString()
   const insideCode = (from: number, to: number) =>
     codeBlockRanges.some((r) => from < r.to && to > r.from)
 
@@ -583,7 +809,7 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
   while ((im = inlineMathRe.exec(fullText)) !== null) {
     const from = im.index + im[1].length
     const to = im.index + im[0].length
-    const tex = im[2].trim()
+    const tex = inlineMathSource(im[2])
     if (!tex || insideCode(from, to) || isRangeCovered(from, to)) continue
 
     if (!showSource(from, to)) {
@@ -592,6 +818,19 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
         to,
         Decoration.replace({ widget: new MathWidget(tex, false) })
       )
+    }
+  }
+
+  for (const item of syntax.inline) {
+    const { from, to, text, href } = item
+    if (insideCode(from, to) || isRangeCovered(from, to)) continue
+    if (item.id || item.emoji) {
+      const widget = new InlineLabel(text, item.id ? 'gh-ref cm-live-link' : 'gh-emoji', href)
+      addReplace(from, to, Decoration.replace({ widget }))
+    } else if (href) {
+      decos.push(Decoration.mark({
+        class: 'cm-live-link', attributes: { 'data-href': href, title: href + '（按住 Cmd/Ctrl 点击打开）' }
+      }).range(from, to))
     }
   }
 

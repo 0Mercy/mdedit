@@ -10,6 +10,29 @@ import type {
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf])
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
 
+// Resolve only the repository slug. Never expose remote credentials to the renderer.
+async function githubRepository(filePath: string): Promise<string | undefined> {
+  let dir = path.dirname(filePath)
+  while (true) {
+    const git = path.join(dir, '.git')
+    try {
+      const stat = await fs.lstat(git)
+      if (!stat.isDirectory()) return
+      const config = path.join(git, 'config')
+      const info = await fs.lstat(config)
+      if (!info.isFile() || info.size > 1024 * 1024) return
+      const sections = (await fs.readFile(config, 'utf8')).split(/(?=^\s*\[)/m)
+      const origin = sections.find(section => /^\s*\[remote "origin"\]/i.test(section))
+      return origin?.match(/^\s*url\s*=\s*(?:https?:\/\/(?:[^\s/]*@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w-]+\/[\w.-]+?)(?:\.git)?\/?\s*$/im)?.[1]
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return
+    }
+    const parent = path.dirname(dir)
+    if (parent === dir) return
+    dir = parent
+  }
+}
+
 export function isMarkdownFilename(filePath: string): boolean {
   const ext = path.extname(filePath).toLowerCase()
   return ext === '.md' || ext === '.markdown'
@@ -108,6 +131,7 @@ export async function readDocument(filePath: string): Promise<ReadDocumentResult
       ok: true,
       document: {
         path: filePath,
+        repository: await githubRepository(filePath),
         name: path.basename(filePath),
         content: decoded.content,
         hasBom: decoded.hasBom,

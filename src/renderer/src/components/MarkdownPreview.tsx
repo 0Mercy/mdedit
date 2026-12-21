@@ -2,6 +2,7 @@ import mermaid from 'mermaid'
 import {
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -35,6 +36,7 @@ export interface PreviewScrollHandle {
 interface MarkdownPreviewProps {
   docKey: string
   content: string
+  repository?: string
   filePath: string | null
   onChangeContent?: (nextContent: string) => void
   onSaveContent?: (nextContent: string) => void
@@ -73,6 +75,7 @@ export function MarkdownPreview({
   docKey,
   content,
   filePath,
+  repository,
   onChangeContent,
   onSaveContent,
   onOpenRelativeLink,
@@ -85,7 +88,22 @@ export function MarkdownPreview({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const [editing, setEditing] = useState<EditingBlockState | null>(null)
 
-  const blocks = useMemo(() => renderMarkdownBlocks(content, filePath), [content, filePath])
+  const blocks = useMemo(() => renderMarkdownBlocks(content, filePath, repository), [content, filePath, repository])
+
+  const disclosures = useMemo(() => new Map<string, boolean>(), [docKey])
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const controller = new AbortController()
+    container.querySelectorAll('details').forEach((details, index) => {
+      const key = index + ':' + details.querySelector('summary')?.textContent
+      details.open = disclosures.get(key) ?? details.open
+      details.addEventListener('toggle', () => disclosures.set(key, details.open), {
+        signal: controller.signal
+      })
+    })
+    return () => controller.abort()
+  }, [blocks, editing, disclosures])
 
   // Render Mermaid diagrams after DOM blocks update
   useEffect(() => {
@@ -214,6 +232,9 @@ export function MarkdownPreview({
     for (const id of candidates) {
       const target = container.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)
       if (target) {
+        for (let node = target.parentElement; node && node !== container; node = node.parentElement) {
+          if (node instanceof HTMLDetailsElement) node.open = true
+        }
         target.scrollIntoView({ behavior: 'smooth', block: 'start' })
         return
       }

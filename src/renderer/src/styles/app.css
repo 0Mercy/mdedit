@@ -1652,3 +1652,61 @@ body,
   transform-origin: center center;
   transition: transform 0.05s linear;
 }
+
+.cm-github-block.markdown-body {
+  display: flow-root;
+  margin: 0;
+  padding: 8px 0;
+  white-space: normal;
+}
+
+.markdown-body details {
+  padding: 10px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.gh-ref {
+  padding: 0 2px;
+}
+
+.markdown-body summary, .gh-ref {
+  cursor: pointer;
+}
+
+.markdown-body details[open] > summary {
+  margin-bottom: 10px;
+}
+
+.markdown-body kbd, .cm-content kbd {
+  padding: 1px 5px;
+  font-size: 0.88em;
+  border: 1px solid var(--border-light);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+}
+
+.gh-note {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  border-top: 1px solid var(--border-light);
+  padding-top: 8px;
+  font-size: 0.9em;
+  color: var(--text-secondary);
+}
+
+.gh-note > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gh-note p:last-child {
+  margin-bottom: 0;
+}
+
+.cm-live-alert-tip .markdown-alert-title { color: #1a7f37; }
+.cm-live-alert-important .markdown-alert-title { color: #8250df; }
+.cm-live-alert-warning .markdown-alert-title { color: #9a6700; }
+.cm-live-alert-caution .markdown-alert-title { color: #cf222e; }

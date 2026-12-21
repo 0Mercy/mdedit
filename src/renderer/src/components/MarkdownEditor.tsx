@@ -5,7 +5,7 @@ import { Compartment, EditorState, Prec } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
 import { GFM } from '@lezer/markdown'
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
-import { livePreviewContextFacet, livePreviewField } from '../editor/livePreview'
+import { jumpToAnchor, livePreviewContextFacet, livePreviewField } from '../editor/livePreview'
 import {
   filterSlashCommands,
   handleSmartEnter,
@@ -23,6 +23,7 @@ export interface EditorScrollHandle {
 
 interface MarkdownEditorProps {
   docKey: string
+  repository?: string
   filePath?: string | null
   value: string
   liveMode?: boolean
@@ -130,6 +131,7 @@ function detectSlashTrigger(state: EditorState): { from: number; query: string }
 
 export function MarkdownEditor({
   docKey,
+  repository,
   filePath,
   value,
   liveMode = false,
@@ -154,7 +156,11 @@ export function MarkdownEditor({
 
   onChangeRef.current = onChange
   onNotifyRef.current = onNotify
-  onOpenLinkRef.current = onOpenLink
+  onOpenLinkRef.current = (href) => {
+    if (href.startsWith('#') && viewRef.current) {
+      if (!jumpToAnchor(viewRef.current, href)) onNotifyRef.current?.('未找到锚点 ' + href)
+    } else onOpenLink?.(href)
+  }
   onExpandMermaidRef.current = onExpandMermaid
   filePathRef.current = filePath
   liveModeRef.current = liveMode
@@ -334,6 +340,7 @@ export function MarkdownEditor({
         themeCompartment.of(liveModeRef.current ? liveEditorTheme : baseEditorTheme),
         liveContextCompartment.of(
           livePreviewContextFacet.of({
+            repository,
             enabled: liveModeRef.current,
             filePath: filePathRef.current ?? null,
             onOpenLink: (href) => onOpenLinkRef.current?.(href),
@@ -491,6 +498,7 @@ export function MarkdownEditor({
         themeCompartment.reconfigure(liveMode ? liveEditorTheme : baseEditorTheme),
         liveContextCompartment.reconfigure(
           livePreviewContextFacet.of({
+            repository,
             enabled: liveMode,
             filePath: filePath ?? null,
             onOpenLink: (href) => onOpenLinkRef.current?.(href),
@@ -503,7 +511,7 @@ export function MarkdownEditor({
       setSlashMenu(null)
       setSelectionToolbar(null)
     }
-  }, [filePath, gutterCompartment, liveContextCompartment, liveMode, themeCompartment])
+  }, [repository, filePath, gutterCompartment, liveContextCompartment, liveMode, themeCompartment])
 
   // Sync external updates (e.g. undo/redo, preview checkbox, external watch)
   useEffect(() => {

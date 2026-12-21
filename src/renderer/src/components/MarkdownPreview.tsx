@@ -22,7 +22,7 @@ function ensureMermaidInit(): void {
   })
   mermaidInitialized = true
 }
-import { renderMarkdownBlocks, slugifyHeading } from '../utils/markdown'
+import { anchorCandidates, anchorSelector, renderMarkdownBlocks } from '../utils/markdown'
 import {
   extractMarkdownLineRange,
   replaceMarkdownLineRange,
@@ -87,6 +87,7 @@ export function MarkdownPreview({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const [editing, setEditing] = useState<EditingBlockState | null>(null)
+  const editable = Boolean(onChangeContent)
 
   const blocks = useMemo(() => renderMarkdownBlocks(content, filePath, repository), [content, filePath, repository])
 
@@ -94,6 +95,9 @@ export function MarkdownPreview({
   useLayoutEffect(() => {
     const container = containerRef.current
     if (!container) return
+    container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach(input => {
+      input.disabled = !editable
+    })
     const controller = new AbortController()
     container.querySelectorAll('details').forEach((details, index) => {
       const key = index + ':' + details.querySelector('summary')?.textContent
@@ -103,7 +107,7 @@ export function MarkdownPreview({
       })
     })
     return () => controller.abort()
-  }, [blocks, editing, disclosures])
+  }, [blocks, editing, disclosures, editable])
 
   // Render Mermaid diagrams after DOM blocks update
   useEffect(() => {
@@ -160,7 +164,7 @@ export function MarkdownPreview({
   // Reset inline edit state when switching documents
   useEffect(() => {
     setEditing(null)
-  }, [docKey])
+  }, [docKey, editable])
 
   // Auto-focus and auto-size inline textarea when entering edit mode
   useEffect(() => {
@@ -220,17 +224,9 @@ export function MarkdownPreview({
   const scrollToAnchor = (hash: string) => {
     const container = containerRef.current
     if (!container) return
-    const rawId = hash.startsWith('#') ? hash.slice(1) : hash
-    let decodedId = rawId
-    try {
-      decodedId = decodeURIComponent(rawId)
-    } catch {
-      // Keep rawId if decoding fails
-    }
-
-    const candidates = [decodedId, slugifyHeading(decodedId)].filter(Boolean)
+    const candidates = anchorCandidates(hash)
     for (const id of candidates) {
-      const target = container.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)
+      const target = container.querySelector<HTMLElement>(anchorSelector(id))
       if (target) {
         for (let node = target.parentElement; node && node !== container; node = node.parentElement) {
           if (node instanceof HTMLDetailsElement) node.open = true
@@ -239,7 +235,7 @@ export function MarkdownPreview({
         return
       }
     }
-    onNotify(`未找到标题锚点：#${decodedId}`)
+    onNotify(`未找到标题锚点：${hash}`)
   }
 
   const commitEditing = (andSave = false) => {
@@ -380,7 +376,9 @@ export function MarkdownPreview({
     >
       <article className="markdown-body">
         {blocks.length === 0 ? (
-          editing ? (
+          !editable ? (
+            <div className="preview-empty-hint">文档为空</div>
+          ) : editing ? (
             <div className="md-block md-block-editing" data-line={1} data-end-line={1}>
               <textarea
                 ref={textareaRef}
@@ -412,7 +410,7 @@ export function MarkdownPreview({
               editing.startLine === block.startLine &&
               editing.endLine === block.endLine
 
-            if (isEditingThis) {
+            if (editable && isEditingThis) {
               return (
                 <div
                   key={`${block.startLine}-${block.endLine}`}
@@ -443,11 +441,11 @@ export function MarkdownPreview({
             return (
               <div
                 key={`${block.startLine}-${block.endLine}`}
-                className="md-block md-block-editable"
+                className={editable ? 'md-block md-block-editable' : 'md-block'}
                 data-line={block.startLine}
                 data-end-line={block.endLine}
-                title="双击编辑此段落"
-                onDoubleClick={(e) => handleDoubleClickBlock(block.startLine, block.endLine, e)}
+                title={editable ? '双击编辑此段落' : undefined}
+                onDoubleClick={editable ? (e) => handleDoubleClickBlock(block.startLine, block.endLine, e) : undefined}
                 dangerouslySetInnerHTML={{ __html: block.html }}
               />
             )

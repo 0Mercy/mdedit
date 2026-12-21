@@ -100,6 +100,19 @@ export function slugifyHeading(text: string): string {
     .replace(/\s+/g, '-')
 }
 
+export function anchorCandidates(hash: string): string[] {
+  const raw = hash.replace(/^#/, '')
+  let id = raw
+  try { id = decodeURIComponent(raw) } catch { /* literal percent sign */ }
+  const slug = slugifyHeading(id)
+  return [...new Set([id, slug, slug.replace(/-{2,}/g, '-')].filter(Boolean))]
+}
+
+export function anchorSelector(id: string): string {
+  const value = CSS.escape(id)
+  return `[id="${value}"], a[name="${value}"]`
+}
+
 function isRemoteOrDataUrl(href: string): boolean {
   return /^(https?:|data:|blob:|mailto:)/i.test(href)
 }

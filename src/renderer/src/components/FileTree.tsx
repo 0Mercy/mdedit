@@ -117,6 +117,8 @@ export function FileTree({
             type="button"
             role="tab"
             aria-selected={sidebarTab === 'files'}
+            aria-label="文件"
+            title={rootDir ?? '文件'}
             className={`sidebar-tab ${sidebarTab === 'files' ? 'is-active' : ''}`}
             onClick={() => onChangeSidebarTab('files')}
           >
@@ -129,11 +131,13 @@ export function FileTree({
             type="button"
             role="tab"
             aria-selected={sidebarTab === 'outline'}
+            aria-label="大纲"
+            title="大纲"
             className={`sidebar-tab ${sidebarTab === 'outline' ? 'is-active' : ''}`}
             onClick={() => onChangeSidebarTab('outline')}
           >
             <ListTree size={13} />
-            <span>大纲</span>
+            <span className="sidebar-tab-label">大纲</span>
           </button>
         </div>
 

@@ -81,6 +81,7 @@ export interface AppSettings {
   autoUpdateEnabled: boolean
   outlineDefaultOpen: boolean
   defaultViewMode: ViewMode
+  visibleViewModes: ViewMode[]
   appVersion: string
   recentFolders: string[]
   uiState: UiState
@@ -190,7 +191,7 @@ export interface MdeditApi {
   getSettings: () => Promise<AppSettings>
   setAutoUpdate: (enabled: boolean) => Promise<AppSettings>
   setOutlineDefaultOpen: (enabled: boolean) => Promise<AppSettings>
-  setDefaultViewMode: (mode: ViewMode) => Promise<AppSettings>
+  setViewPreferences: (visible: ViewMode[], preferred: ViewMode) => Promise<AppSettings>
   saveUiState: (partial: Partial<UiState>) => Promise<void>
   setWatchedTargets: (
     filePath: string | null,

@@ -8,7 +8,7 @@ import { githubSyntax } from '../utils/github'
 import mermaid from 'mermaid'
 import {
   ALERT_LABELS, applyGitHubInline, inlineMathSource, renderGitHubBlock, renderMarkdownBlocks,
-  renderSection, resolveLocalImageSrc, slugifyHeading
+  anchorCandidates, anchorSelector, renderSection, resolveLocalImageSrc
 } from '../utils/markdown'
 
 export interface LivePreviewContext {
@@ -261,19 +261,25 @@ class InlineLabel extends WidgetType {
 }
 
 export function jumpToAnchor(view: EditorView, hash: string): boolean {
-  let id = hash.slice(1)
-  try { id = decodeURIComponent(id) } catch { /* literal percent sign */ }
-  if (!id || id.includes('"')) return false
   const state = view.state
   const ctx = state.facet(livePreviewContextFacet)
   const blocks = renderMarkdownBlocks(state.doc.toString(), ctx.filePath, ctx.repository)
-  const target = blocks.find(block => block.html.includes(` id="${id}"`)) ??
-    blocks.find(block => block.html.includes(` id="${slugifyHeading(id)}"`))
+  let target
+  let selector = ''
+  for (const id of anchorCandidates(hash)) {
+    const escaped = id.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+    target = blocks.find(block => block.html.includes(` id="${escaped}"`) ||
+      block.html.includes(` name="${escaped}"`))
+    if (target) {
+      selector = anchorSelector(id)
+      break
+    }
+  }
   if (!target) return false
   const position = state.doc.line(target.startLine).from
   view.dispatch({ effects: EditorView.scrollIntoView(position, { y: 'start' }) })
   view.requestMeasure({
-    read: () => view.contentDOM.querySelector<HTMLElement>('#' + CSS.escape(id)),
+    read: () => view.contentDOM.querySelector<HTMLElement>(selector),
     write: element => {
       if (!element) return
       for (let node = element.parentElement; node && node !== view.contentDOM; node = node.parentElement) {
@@ -767,7 +773,10 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
         decos.push(
           Decoration.mark({
             class: 'cm-live-link',
-            attributes: url ? { 'data-href': url, title: `${url}（按住 Cmd/Ctrl 点击打开）` } : undefined
+            attributes: url ? {
+              'data-href': url,
+              title: url.startsWith('#') ? `${url}（单击跳转）` : `${url}（按住 Cmd/Ctrl 点击打开）`
+            } : undefined
           }).range(node.from, node.to)
         )
         // Keep the label editable in place. Link insertion can explicitly select the URL.

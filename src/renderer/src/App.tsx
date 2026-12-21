@@ -9,12 +9,14 @@ import type {
 } from '../../shared/types'
 import { DiagramModal } from './components/DiagramModal'
 import { FileTree } from './components/FileTree'
+import { FindBar } from './components/FindBar'
 import { MarkdownEditor, type EditorScrollHandle } from './components/MarkdownEditor'
 import { MarkdownPreview, type PreviewScrollHandle } from './components/MarkdownPreview'
 import { Modal } from './components/Modal'
-import { Toolbar } from './components/Toolbar'
+import { Toolbar, viewOptions } from './components/Toolbar'
 import { renderMarkdownBlocks } from './utils/markdown'
 import { extractOutline } from './utils/outline'
+import { viewPreferences } from '../../shared/viewPreferences'
 
 type PendingAction =
   | { type: 'open-file' }
@@ -33,13 +35,6 @@ interface ToastState {
   kind: 'info' | 'error'
   message: string
 }
-
-const defaultViewOptions: { mode: ViewMode; label: string; hint: string }[] = [
-  { mode: 'preview', label: '仅预览', hint: '阅读排版后的文档' },
-  { mode: 'live', label: '实时编辑', hint: '直接编辑排版后的正文' },
-  { mode: 'split', label: '双栏', hint: '同时看源码和预览' },
-  { mode: 'editor', label: '源码', hint: '编辑 Markdown 源文本' }
-]
 
 export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -83,7 +78,7 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>({
     autoUpdateEnabled: false,
     outlineDefaultOpen: false,
-    defaultViewMode: 'live',
+    ...viewPreferences(),
     appVersion: '0.1.6',
     recentFolders: [],
     uiState: { sidebarOpen: true, sidebarWidth: 248, viewMode: 'live', splitRatio: 0.5 }
@@ -94,9 +89,9 @@ export function App() {
   const [toast, setToast] = useState<ToastState | null>(null)
   const toastTimerRef = useRef<number | null>(null)
 
-  const panesRef = useRef<HTMLDivElement | null>(null)
   const editorScrollHandleRef = useRef<EditorScrollHandle | null>(null)
   const previewScrollHandleRef = useRef<PreviewScrollHandle | null>(null)
+  const resizingSplitRef = useRef(false)
   const suppressEditorScrollUntilRef = useRef(0)
   const suppressPreviewScrollUntilRef = useRef(0)
 
@@ -205,7 +200,6 @@ export function App() {
         )
         setSavedContent(targetContent)
         setConflictOpen(false)
-        showToast('已保存', 'info')
         return true
       }
 
@@ -526,10 +520,15 @@ export function App() {
     setSidebarTab(enabled ? 'outline' : 'files')
   }
 
-  const handleChangeDefaultViewMode = async (mode: ViewMode) => {
-    const updated = await window.api.setDefaultViewMode(mode)
-    setSettings(updated)
-    setViewMode(mode)
+  const changeViewPreferences = async (visible: ViewMode[], preferred?: ViewMode) => {
+    try {
+      const updated = await window.api.setViewPreferences(visible, preferred ?? settings.defaultViewMode)
+      setSettings(updated)
+      setViewMode(current => preferred || !updated.visibleViewModes.includes(current)
+        ? updated.defaultViewMode : current)
+    } catch {
+      showToast('无法保存视图设置', 'error')
+    }
   }
 
   const handleCreateNewFile = async () => {
@@ -706,7 +705,7 @@ export function App() {
 
   const handleEditorScrollLine = useCallback(
     (line: number, atBottom: boolean) => {
-      if (viewMode !== 'split') return
+      if (viewMode !== 'split' || resizingSplitRef.current) return
       if (performance.now() < suppressEditorScrollUntilRef.current) return
       const target = previewScrollHandleRef.current
       if (!target) return
@@ -718,7 +717,7 @@ export function App() {
 
   const handlePreviewScrollLine = useCallback(
     (line: number, atBottom: boolean) => {
-      if (viewMode !== 'split') return
+      if (viewMode !== 'split' || resizingSplitRef.current) return
       if (performance.now() < suppressPreviewScrollUntilRef.current) return
       const target = editorScrollHandleRef.current
       if (!target) return
@@ -728,53 +727,71 @@ export function App() {
     [viewMode]
   )
 
-  const handleStartResize = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+  const handleStartResize = useCallback((event: React.MouseEvent<HTMLDivElement>, sidebar = false) => {
     if (event.button !== 0) return
+    const divider = event.currentTarget
+    const left = divider.previousElementSibling
+    const right = divider.nextElementSibling
+    if (!left || !right) return
     event.preventDefault()
-    setIsResizing(true)
+    // Measure only the two panes, excluding the divider and its overlap on either side.
+    const startX = event.clientX
+    const startWidth = left.getBoundingClientRect().width
+    const available = startWidth + right.getBoundingClientRect().width
+    if (!available) return
+    const setDragging = sidebar ? setIsSidebarResizing : setIsResizing
+    const maxSidebar = Math.min(640, Math.max(280, (workspaceRef.current?.clientWidth ?? available) * 0.55))
+    const editor = editorScrollHandleRef.current
+    const preview = previewScrollHandleRef.current
+    const anchor = editor && preview ? editor.getPosition() : null
+    resizingSplitRef.current = !!anchor
+    let moved = false
+    setDragging(true)
 
     const onMouseMove = (moveEvent: MouseEvent) => {
-      const container = panesRef.current
-      if (!container) return
-      const rect = container.getBoundingClientRect()
-      if (rect.width <= 0) return
-      const rawRatio = (moveEvent.clientX - rect.left) / rect.width
-      const clamped = Math.min(0.8, Math.max(0.2, rawRatio))
-      setSplitRatio(clamped)
+      moved = true
+      const width = startWidth + (moveEvent.clientX - startX)
+      if (sidebar) {
+        setSidebarWidth(Math.round(Math.min(maxSidebar, Math.max(180, width))))
+      } else {
+        setSplitRatio(Math.min(0.8, Math.max(0.2, width / available)))
+      }
     }
 
-    const onMouseUp = () => {
-      setIsResizing(false)
+    const stopDragging = () => {
+      setDragging(false)
+      resizingSplitRef.current = false
+      if (moved && anchor && editor && preview) {
+        // Reflow first, then correct CodeMirror's estimated heights once it measures the target.
+        const restore = () => {
+          if (resizingSplitRef.current || editorScrollHandleRef.current !== editor ||
+              previewScrollHandleRef.current !== preview) return
+          suppressEditorScrollUntilRef.current = suppressPreviewScrollUntilRef.current = performance.now() + 120
+          editor.scrollToLine(anchor.line, anchor.atBottom)
+          preview.scrollToLine(anchor.line, anchor.atBottom)
+        }
+        suppressEditorScrollUntilRef.current = suppressPreviewScrollUntilRef.current = performance.now() + 120
+        requestAnimationFrame(() => {
+          if (editorScrollHandleRef.current !== editor) return
+          editor.remeasure()
+          requestAnimationFrame(() => {
+            restore()
+            requestAnimationFrame(restore)
+          })
+        })
+      }
       window.removeEventListener('mousemove', onMouseMove)
       window.removeEventListener('mouseup', onMouseUp)
+      window.removeEventListener('blur', stopDragging)
+    }
+    const onMouseUp = (upEvent: MouseEvent) => {
+      if (moved || upEvent.clientX !== startX) onMouseMove(upEvent)
+      stopDragging()
     }
 
     window.addEventListener('mousemove', onMouseMove)
     window.addEventListener('mouseup', onMouseUp)
-  }, [])
-
-  const handleStartSidebarResize = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return
-    event.preventDefault()
-    setIsSidebarResizing(true)
-
-    const onMouseMove = (moveEvent: MouseEvent) => {
-      const workspace = workspaceRef.current
-      if (!workspace) return
-      const rect = workspace.getBoundingClientRect()
-      const maxW = Math.min(640, Math.max(280, rect.width * 0.55))
-      const nextWidth = Math.round(Math.min(maxW, Math.max(180, moveEvent.clientX - rect.left - 8)))
-      setSidebarWidth(nextWidth)
-    }
-
-    const onMouseUp = () => {
-      setIsSidebarResizing(false)
-      window.removeEventListener('mousemove', onMouseMove)
-      window.removeEventListener('mouseup', onMouseUp)
-    }
-
-    window.addEventListener('mousemove', onMouseMove)
-    window.addEventListener('mouseup', onMouseUp)
+    window.addEventListener('blur', stopDragging)
   }, [])
 
   const handleAutoFitSidebar = useCallback(() => {
@@ -821,6 +838,7 @@ export function App() {
         filePath={activeDoc?.path ?? null}
         isDirty={isDirty}
         viewMode={viewMode}
+        visibleViewModes={settings.visibleViewModes}
         onChangeViewMode={setViewMode}
         onSave={() => void executeSave(false)}
         canSave={activeDoc !== null && isDirty}
@@ -874,7 +892,7 @@ export function App() {
               aria-orientation="vertical"
               aria-label="调整左侧目录栏宽度"
               title="拖动调整目录栏宽度，双击自动适配最长文件名"
-              onMouseDown={handleStartSidebarResize}
+              onMouseDown={(event) => handleStartResize(event, true)}
               onDoubleClick={handleAutoFitSidebar}
             />
           </>
@@ -930,13 +948,13 @@ export function App() {
               </div>
             </div>
           ) : (
-            <div ref={panesRef} className={`panes panes-${viewMode} ${isResizing ? 'is-resizing' : ''}`}>
+            <div className={`panes panes-${viewMode} ${isResizing ? 'is-resizing' : ''}`}>
               {(viewMode === 'split' || viewMode === 'editor' || viewMode === 'live') && (
                 <section
                   className="pane pane-editor"
                   aria-label={viewMode === 'live' ? '实时编辑' : '源码编辑'}
                   style={
-                    viewMode === 'split' ? { flex: `0 0 ${splitRatio * 100}%` } : undefined
+                    viewMode === 'split' ? { flexGrow: splitRatio } : undefined
                   }
                 >
                   <MarkdownEditor
@@ -974,17 +992,21 @@ export function App() {
               )}
 
               {(viewMode === 'split' || viewMode === 'preview') && (
-                <section className="pane pane-preview" aria-label="实时预览">
+                <section
+                  className="pane pane-preview"
+                  aria-label={viewMode === 'preview' ? '仅预览' : '实时预览'}
+                  style={viewMode === 'split' ? { flexGrow: 1 - splitRatio } : undefined}
+                >
                   <MarkdownPreview
                     docKey={docKey}
                     content={content}
                     filePath={activeDoc.path}
                     repository={activeDoc.repository}
-                    onChangeContent={(next) => updateContentWithHistory(next, false)}
-                    onSaveContent={(nextContent) => {
+                    onChangeContent={viewMode === 'split' ? (next) => updateContentWithHistory(next, false) : undefined}
+                    onSaveContent={viewMode === 'split' ? (nextContent) => {
                       updateContentWithHistory(nextContent, false)
                       void executeSave(false, nextContent)
-                    }}
+                    } : undefined}
                     onOpenRelativeLink={(href) => requestAction({ type: 'open-link', href })}
                     onExpandMermaid={(source) => setExpandedMermaid(source)}
                     onNotify={(msg) => showToast(msg, 'error')}
@@ -993,6 +1015,7 @@ export function App() {
                   />
                 </section>
               )}
+              <FindBar key={docKey} mode={viewMode} content={content} editor={editorScrollHandleRef} />
             </div>
           )}
         </main>
@@ -1100,23 +1123,44 @@ export function App() {
             </label>
 
             <fieldset className="view-mode-settings">
-              <legend className="setting-label">默认打开视图</legend>
-              <p className="setting-hint">启动应用时使用的视图</p>
+              <legend className="setting-label">视图设置</legend>
+              <div className="view-mode-grid setting-hint">
+                <span>至少保留一个视图</span>
+                <span>顶部显示</span>
+                <span>默认打开</span>
+              </div>
               <div className="view-mode-options">
-                {defaultViewOptions.map(({ mode, label, hint }) => (
-                  <label key={mode} className="view-mode-option">
-                    <input
-                      type="radio"
-                      name="default-view-mode"
-                      checked={settings.defaultViewMode === mode}
-                      onChange={() => void handleChangeDefaultViewMode(mode)}
-                    />
-                    <span className="setting-info">
-                      <span className="setting-label">{label}</span>
-                      <span className="setting-hint">{hint}</span>
-                    </span>
-                  </label>
-                ))}
+                {viewOptions.map(({ mode, label, hint }) => {
+                  const visible = settings.visibleViewModes
+                  const checked = visible.includes(mode)
+                  return (
+                    <div key={mode} className="view-mode-grid view-mode-option">
+                      <label className="setting-info" htmlFor={`show-${mode}`}>
+                        <span className="setting-label">{label}</span>
+                        <span className="setting-hint">{hint}</span>
+                      </label>
+                      <input
+                        id={`show-${mode}`}
+                        type="checkbox"
+                        className="toggle-input"
+                        aria-label={`顶部显示${label}`}
+                        checked={checked}
+                        disabled={checked && visible.length === 1}
+                        onChange={() => void changeViewPreferences(
+                          checked ? visible.filter(item => item !== mode) : [...visible, mode]
+                        )}
+                      />
+                      <input
+                        type="radio"
+                        name="default-view-mode"
+                        aria-label={`默认打开${label}`}
+                        disabled={!checked}
+                        checked={settings.defaultViewMode === mode}
+                        onChange={() => void changeViewPreferences(visible, mode)}
+                      />
+                    </div>
+                  )
+                })}
               </div>
             </fieldset>
 

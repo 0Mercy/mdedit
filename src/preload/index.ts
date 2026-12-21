@@ -52,8 +52,8 @@ const api: MdeditApi = {
   setAutoUpdate: (enabled: boolean) => ipcRenderer.invoke('settings:setAutoUpdate', enabled),
   setOutlineDefaultOpen: (enabled: boolean) =>
     ipcRenderer.invoke('settings:setOutlineDefaultOpen', enabled),
-  setDefaultViewMode: (mode: ViewMode) =>
-    ipcRenderer.invoke('settings:setDefaultViewMode', mode),
+  setViewPreferences: (visible: ViewMode[], preferred: ViewMode) =>
+    ipcRenderer.invoke('settings:setViewPreferences', visible, preferred),
   saveUiState: (partial: Partial<UiState>) => ipcRenderer.invoke('settings:saveUiState', partial),
   setWatchedTargets: (
     filePath: string | null,

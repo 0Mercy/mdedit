@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { promises as fs } from 'fs'
 import path from 'path'
 import type { AppSettings, UiState, ViewMode } from '../../shared/types'
+import { viewPreferences } from '../../shared/viewPreferences'
 
 const MAX_RECENT_FOLDERS = 10
 
@@ -17,6 +18,7 @@ interface StoredSettings {
   autoUpdateEnabled?: boolean
   outlineDefaultOpen?: boolean
   defaultViewMode?: ViewMode
+  visibleViewModes?: ViewMode[]
   recentFolders?: string[]
   uiState?: Partial<UiState>
   windowBounds?: WindowBounds
@@ -92,11 +94,10 @@ function normalizeViewMode(mode: unknown, fallback: ViewMode = 'live'): ViewMode
 }
 
 function toAppSettings(stored: StoredSettings): AppSettings {
-  const defaultViewMode = normalizeViewMode(stored.defaultViewMode, 'live')
   return {
     autoUpdateEnabled: stored.autoUpdateEnabled ?? false,
     outlineDefaultOpen: stored.outlineDefaultOpen ?? false,
-    defaultViewMode,
+    ...viewPreferences(stored.visibleViewModes, stored.defaultViewMode),
     appVersion: app.getVersion(),
     recentFolders: normalizeRecentList(stored.recentFolders),
     uiState: normalizeUiState(stored.uiState)
@@ -122,9 +123,9 @@ export async function updateOutlineDefaultOpenSetting(enabled: boolean): Promise
   return toAppSettings(stored)
 }
 
-export async function updateDefaultViewModeSetting(mode: ViewMode): Promise<AppSettings> {
+export async function updateViewPreferences(visible: ViewMode[], preferred: ViewMode): Promise<AppSettings> {
   const stored = await readStoredSettings()
-  stored.defaultViewMode = normalizeViewMode(mode, 'live')
+  Object.assign(stored, viewPreferences(visible, preferred))
   await writeStoredSettings(stored)
   return toAppSettings(stored)
 }

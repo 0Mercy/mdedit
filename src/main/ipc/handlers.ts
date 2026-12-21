@@ -17,7 +17,7 @@ import {
   removeRecentFolder,
   saveUiStateSetting,
   updateAutoUpdateSetting,
-  updateDefaultViewModeSetting,
+  updateViewPreferences,
   updateOutlineDefaultOpenSetting
 } from '../services/settingsService'
 import { buildMarkdownTree, isPathInsideRoot } from '../services/treeService'
@@ -316,8 +316,8 @@ export function registerIpcHandlers(
     return updateOutlineDefaultOpenSetting(enabled)
   })
 
-  ipcMain.handle('settings:setDefaultViewMode', async (_event, mode: ViewMode) => {
-    return updateDefaultViewModeSetting(mode)
+  ipcMain.handle('settings:setViewPreferences', async (_event, visible: ViewMode[], preferred: ViewMode) => {
+    return updateViewPreferences(visible, preferred)
   })
 
   ipcMain.handle('settings:saveUiState', async (_event, partial: Partial<UiState>) => {

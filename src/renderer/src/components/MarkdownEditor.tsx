@@ -18,7 +18,10 @@ import {
 } from '../editor/markdownCommands'
 
 export interface EditorScrollHandle {
+  view: EditorView
   scrollToLine: (line: number, atBottom: boolean) => void
+  getPosition: () => { line: number; atBottom: boolean }
+  remeasure: () => void
 }
 
 interface MarkdownEditorProps {
@@ -331,10 +334,13 @@ export function MarkdownEditor({
       extensions: [
         gutterCompartment.of(liveModeRef.current ? drawSelection() : [lineNumbers(), highlightActiveLine()]),
         highlightSelectionMatches(),
-        search({ top: true }),
+        // Keep CodeMirror's viewport match decorations. FindBar owns the visible controls.
+        search({ createPanel: () => ({ dom: Object.assign(document.createElement('div'), { hidden: true }) }) }),
         history(),
         markdownFormattingKeymap,
-        keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+        keymap.of([...defaultKeymap, ...historyKeymap,
+          ...searchKeymap.filter(binding => ['Mod-d', 'Mod-Shift-l', 'Mod-Alt-g'].includes(binding.key ?? '')),
+          indentWithTab]),
         markdown({ extensions: GFM }),
         EditorView.lineWrapping,
         themeCompartment.of(liveModeRef.current ? liveEditorTheme : baseEditorTheme),
@@ -349,6 +355,17 @@ export function MarkdownEditor({
         ),
         livePreviewField,
         EditorView.domEventHandlers({
+          click(event, editorView) {
+            // Wait until mouseup so dragging across a link still selects text.
+            if (!liveModeRef.current || event.button !== 0 || event.metaKey || event.ctrlKey ||
+                event.shiftKey || event.altKey || !editorView.state.selection.main.empty) return false
+            const link = (event.target as Element | null)?.closest<HTMLElement>('.cm-live-link[data-href]')
+            const href = link?.dataset.href
+            if (!href?.startsWith('#')) return false
+            event.preventDefault()
+            onOpenLinkRef.current?.(href)
+            return true
+          },
           mousedown(event) {
             if (!liveModeRef.current) return false
             if (!(event.metaKey || event.ctrlKey)) return false
@@ -432,8 +449,22 @@ export function MarkdownEditor({
     window.addEventListener('mouseup', endMouseSelection)
     window.addEventListener('blur', endMouseSelection)
 
+    const getPosition = () => {
+      const maxScroll = scroller.scrollHeight - scroller.clientHeight
+      if (maxScroll <= 0 || scroller.scrollTop <= 0) return { line: 1, atBottom: false }
+      if (scroller.scrollTop >= maxScroll - 2) return { line: view.state.doc.lines, atBottom: true }
+      const block = view.lineBlockAtHeight(scroller.scrollTop)
+      const lineNumber = view.state.doc.lineAt(block.from).number
+      const frac =
+        block.height > 0 ? Math.max(0, Math.min(1, (scroller.scrollTop - block.top) / block.height)) : 0
+      return { line: lineNumber + frac, atBottom: false }
+    }
+
     if (scrollHandleRef) {
       scrollHandleRef.current = {
+        view,
+        getPosition,
+        remeasure: () => view.requestMeasure(),
         scrollToLine: (targetLine: number, atBottom: boolean) => {
           if (atBottom) {
             scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
@@ -455,20 +486,8 @@ export function MarkdownEditor({
 
     const handleScroll = () => {
       setSelectionToolbar(null)
-      const maxScroll = scroller.scrollHeight - scroller.clientHeight
-      if (maxScroll <= 0 || scroller.scrollTop <= 0) {
-        onScrollLineRef.current?.(1, false)
-        return
-      }
-      if (scroller.scrollTop >= maxScroll - 2) {
-        onScrollLineRef.current?.(view.state.doc.lines, true)
-        return
-      }
-      const block = view.lineBlockAtHeight(scroller.scrollTop)
-      const lineNumber = view.state.doc.lineAt(block.from).number
-      const frac =
-        block.height > 0 ? Math.max(0, Math.min(1, (scroller.scrollTop - block.top) / block.height)) : 0
-      onScrollLineRef.current?.(lineNumber + frac, false)
+      const { line, atBottom } = getPosition()
+      onScrollLineRef.current?.(line, atBottom)
     }
     scroller.addEventListener('scroll', handleScroll, { passive: true })
 

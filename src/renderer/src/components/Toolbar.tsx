@@ -14,6 +14,13 @@ import {
 } from 'lucide-react'
 import type { UpdateStatus, ViewMode } from '../../../shared/types'
 
+export const viewOptions: { mode: ViewMode; label: string; hint: string; icon: typeof Eye }[] = [
+  { mode: 'preview', icon: Eye, label: '仅预览', hint: '阅读排版后的文档' },
+  { mode: 'live', icon: Sparkles, label: '实时编辑', hint: '直接编辑排版后的正文' },
+  { mode: 'split', icon: Columns2, label: '双栏', hint: '同时看源码和预览' },
+  { mode: 'editor', icon: Pencil, label: '源码', hint: '编辑 Markdown 源文本' }
+]
+
 interface ToolbarProps {
   sidebarOpen: boolean
   onToggleSidebar: () => void
@@ -25,6 +32,7 @@ interface ToolbarProps {
   filePath: string | null
   isDirty: boolean
   viewMode: ViewMode
+  visibleViewModes: ViewMode[]
   onChangeViewMode: (mode: ViewMode) => void
   onSave: () => void
   canSave: boolean
@@ -46,6 +54,7 @@ export function Toolbar({
   filePath,
   isDirty,
   viewMode,
+  visibleViewModes,
   onChangeViewMode,
   onSave,
   canSave,
@@ -67,14 +76,12 @@ export function Toolbar({
           <PanelLeft size={16} />
         </button>
 
-        <button type="button" className="pill-btn" onClick={onOpenFile} title="打开 Markdown 文件">
-          <FileText size={15} />
-          <span>打开文件</span>
+        <button type="button" className="icon-btn" onClick={onOpenFile} title="打开 Markdown 文件" aria-label="打开文件">
+          <FileText size={16} />
         </button>
 
-        <button type="button" className="pill-btn" onClick={onOpenFolder} title="打开文件夹">
-          <FolderOpen size={15} />
-          <span>打开文件夹</span>
+        <button type="button" className="icon-btn" onClick={onOpenFolder} title="打开文件夹">
+          <FolderOpen size={16} />
         </button>
 
         {hasRootDir && (
@@ -94,66 +101,39 @@ export function Toolbar({
           <>
             <span className="toolbar-filename">{fileName}</span>
             {isDirty && (
-              <span className="dirty-badge" title="有未保存的修改">
-                未保存
-              </span>
+              <span className="dirty-badge" role="status" aria-label="未保存" title="有未保存的修改" />
             )}
-            {filePath && <span className="toolbar-filepath">{filePath}</span>}
           </>
         ) : (
-          <span className="toolbar-placeholder">mdedit · 本地 Markdown 查看与编辑器</span>
+          <span className="toolbar-placeholder">mdedit</span>
         )}
       </div>
 
       <div className="toolbar-group">
         <div className="segmented" role="group" aria-label="视图模式">
-          <button
-            type="button"
-            className={`seg-btn ${viewMode === 'preview' ? 'is-active' : ''}`}
-            onClick={() => onChangeViewMode('preview')}
-            title="仅预览"
-          >
-            <Eye size={14} />
-            <span>仅预览</span>
-          </button>
-          <button
-            type="button"
-            className={`seg-btn ${viewMode === 'live' ? 'is-active' : ''}`}
-            onClick={() => onChangeViewMode('live')}
-            title="实时编辑（所见即所得，光标处显露源码）"
-          >
-            <Sparkles size={14} />
-            <span>实时编辑</span>
-          </button>
-          <button
-            type="button"
-            className={`seg-btn ${viewMode === 'split' ? 'is-active' : ''}`}
-            onClick={() => onChangeViewMode('split')}
-            title="双栏视图"
-          >
-            <Columns2 size={14} />
-            <span>双栏</span>
-          </button>
-          <button
-            type="button"
-            className={`seg-btn ${viewMode === 'editor' ? 'is-active' : ''}`}
-            onClick={() => onChangeViewMode('editor')}
-            title="仅源码"
-          >
-            <Pencil size={14} />
-            <span>源码</span>
-          </button>
+          {viewOptions.filter(item => visibleViewModes.includes(item.mode)).map(({ mode, label, hint, icon: Icon }) => (
+            <button
+              key={mode}
+              type="button"
+              className={`seg-btn ${viewMode === mode ? 'is-active' : ''}`}
+              onClick={() => onChangeViewMode(mode)}
+              title={hint}
+            >
+              <Icon size={14} />
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
 
         <button
           type="button"
-          className={`pill-btn primary-btn ${canSave ? '' : 'is-disabled'}`}
+          className="icon-btn"
           onClick={onSave}
           disabled={!canSave}
-          title="保存 (Ctrl+S)"
+          title="保存（Ctrl/Cmd+S）"
+          aria-label="保存"
         >
-          <Save size={15} />
-          <span>保存</span>
+          <Save size={16} />
         </button>
 
         <button

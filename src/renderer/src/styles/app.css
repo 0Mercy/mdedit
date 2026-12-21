@@ -46,7 +46,7 @@ body,
 
 /* Toolbar */
 .toolbar {
-  height: 48px;
+  height: 42px;
   padding: 0 12px;
   display: flex;
   align-items: center;
@@ -71,7 +71,6 @@ body,
   gap: 8px;
   min-width: 0;
   flex: 1;
-  justify-content: center;
   overflow: hidden;
 }
 
@@ -80,14 +79,24 @@ body,
   font-weight: 600;
   color: var(--text-primary);
   white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
 
-.toolbar-filepath {
-  font-size: 12px;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.toolbar .icon-btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.toolbar .icon-btn:is(:hover, .is-active):enabled {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.toolbar .icon-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
 }
 
 .toolbar-placeholder {
@@ -96,14 +105,11 @@ body,
 }
 
 .dirty-badge {
-  font-size: 11px;
-  font-weight: 500;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--warning-bg);
-  color: var(--warning-text);
-  border: 1px solid #fed7aa;
-  white-space: nowrap;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: #d97706;
 }
 
 .icon-btn,
@@ -249,6 +255,7 @@ body,
 
 /* Sidebar */
 .sidebar {
+  container-type: inline-size;
   width: 248px;
   flex-shrink: 0;
   display: flex;
@@ -308,6 +315,15 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar-tab svg {
+  flex-shrink: 0;
+}
+
+@container (max-width: 224px) {
+  .sidebar-tab-label { display: none; }
+  .sidebar-tab { justify-content: center; width: 30px; }
 }
 
 .sidebar-actions {
@@ -583,6 +599,11 @@ body,
   cursor: pointer;
 }
 
+.markdown-body input[type='checkbox']:disabled,
+.panes-preview .preview-empty-hint {
+  cursor: default;
+}
+
 .md-block-editable {
   border-radius: var(--radius-sm);
   transition: background-color 0.12s ease;
@@ -841,8 +862,8 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
-  margin-bottom: 14px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
   background: var(--bg-app);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-md);
@@ -878,36 +899,54 @@ body,
   padding: 0 4px;
 }
 
-.view-mode-settings > p {
-  margin: 0 0 10px;
+.modal-card:has(.view-mode-settings) {
+  max-width: 460px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
 }
 
-.view-mode-options {
+.modal-card:has(.view-mode-settings) .modal-desc {
+  margin-bottom: 12px;
+}
+
+.view-mode-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
-  gap: 8px;
+  grid-template-columns: 1fr 64px 64px;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.view-mode-grid > :first-child {
+  text-align: left;
 }
 
 .view-mode-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 9px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-light);
 }
 
-.view-mode-option:hover,
-.view-mode-option:has(:checked) {
-  background: #eff6ff;
-  border-color: #93b5e4;
+.view-mode-options {
+  margin-top: 8px;
+}
+
+.view-mode-option:last-child {
+  padding-bottom: 0;
 }
 
 .view-mode-option input {
-  flex: none;
-  margin: 2px 0 0;
+  margin: 0 auto;
   accent-color: #245da9;
+}
+
+.view-mode-option label,
+.view-mode-option input:enabled {
+  cursor: pointer;
+}
+
+.view-mode-option input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .toggle-input {
@@ -1257,29 +1296,95 @@ body,
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1);
 }
 
-/* CodeMirror Search Panel */
-.cm-panel.cm-search {
-  background: #f8f8fa !important;
-  border-bottom: 1px solid var(--border-light);
-  padding: 6px 12px !important;
-  font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
-  font-size: 12.5px;
+/* Find and replace */
+.find-bar {
+  position: absolute;
+  top: 52px;
+  right: 20px;
+  z-index: 20;
+  width: min(404px, calc(100% - 40px));
+  padding: 6px;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  box-shadow: 0 4px 18px #1018281f, 0 1px 3px #1018280f;
 }
 
-.cm-panel.cm-search input,
-.cm-panel.cm-search button {
-  border-radius: 5px;
+.find-row, .find-field, .find-bar button {
+  display: flex;
+  align-items: center;
+}
+
+.find-row {
+  gap: 3px;
+}
+
+.find-row > svg {
+  margin: 0 6px;
+}
+
+.find-field {
+  min-width: 0;
+  flex: 1;
+  border-radius: 6px;
   border: 1px solid var(--border-light);
-  background: #ffffff;
+  padding: 2px 3px 2px 8px;
+}
+
+.find-field:focus-within {
+  border-color: #5288d5;
+  box-shadow: 0 0 0 1px #5288d526;
+}
+
+.find-field input {
+  border: 0;
+  outline: none;
+  min-width: 0;
+  flex: 1;
+  padding: 0;
   color: var(--text-primary);
-  padding: 3px 7px;
+  font-size: 13px;
+}
+
+.find-bar button {
+  flex: none;
+  justify-content: center;
+  min-width: 25px;
+  height: 25px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0 4px;
+  border-radius: 5px;
+  cursor: pointer;
   font-size: 12px;
 }
 
-.cm-panel.cm-search button:hover {
-  background: var(--bg-hover);
+.find-bar button:enabled:hover { background: var(--bg-hover); }
+.find-bar button:disabled { opacity: 0.35; cursor: default; }
+.find-bar button[aria-pressed="true"] { color: #175aab; background: #e4efff; }
+
+.find-count {
+  text-align: center;
+  min-width: 54px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
+
+.replace-row {
+  margin: 5px 0 0 28px;
+}
+
+.replace-row button {
+  background: var(--bg-subtle);
+  padding: 0 9px;
+}
+
+::highlight(find-all) { background: #ffe7a1; }
+::highlight(find-current) { background: #ffb65e; }
+.cm-editor .cm-content .cm-searchMatch { background: #ffe7a1; }
+.cm-editor .cm-content .cm-searchMatch-selected { background: #ffb65e; }
 
 /* KaTeX & Mermaid */
 .katex-block {
@@ -1376,6 +1481,10 @@ body,
   color: #0969da;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.cm-live-link[data-href^="#"] {
+  cursor: pointer;
 }
 
 .cm-live-quote {

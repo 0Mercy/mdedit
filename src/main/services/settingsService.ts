@@ -20,6 +20,7 @@ interface StoredSettings {
   defaultViewMode?: ViewMode
   visibleViewModes?: ViewMode[]
   recentFolders?: string[]
+  lastFiles?: Record<string, string>
   uiState?: Partial<UiState>
   windowBounds?: WindowBounds
 }
@@ -35,7 +36,15 @@ function getSettingsPath(): string {
   return path.join(app.getPath('userData'), 'settings.json')
 }
 
+// Opening a document can coincide with a layout save. Serialize read-modify-write cycles.
+let pendingWrite = Promise.resolve()
+
 async function readStoredSettings(): Promise<StoredSettings> {
+  await pendingWrite
+  return readSettingsFile()
+}
+
+async function readSettingsFile(): Promise<StoredSettings> {
   try {
     const raw = await fs.readFile(getSettingsPath(), 'utf8')
     return JSON.parse(raw) as StoredSettings
@@ -44,10 +53,27 @@ async function readStoredSettings(): Promise<StoredSettings> {
   }
 }
 
+function updateSettings(change: (stored: StoredSettings) => void): Promise<StoredSettings> {
+  const result = pendingWrite.then(async () => {
+    const stored = await readSettingsFile()
+    change(stored)
+    await writeStoredSettings(stored)
+    return stored
+  })
+  // Reject the caller on failure, but allow subsequent changes to proceed.
+  pendingWrite = result.then(() => undefined, () => undefined)
+  return result
+}
+
 async function writeStoredSettings(stored: StoredSettings): Promise<void> {
   const filePath = getSettingsPath()
   await fs.mkdir(path.dirname(filePath), { recursive: true })
   await fs.writeFile(filePath, JSON.stringify(stored, null, 2), 'utf8')
+}
+
+function folderKey(dir: string): string {
+  const resolved = path.resolve(dir)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
 }
 
 function normalizeRecentList(list: unknown): string[] {
@@ -57,7 +83,7 @@ function normalizeRecentList(list: unknown): string[] {
   for (const item of list) {
     if (typeof item !== 'string' || !item.trim()) continue
     const resolved = path.resolve(item)
-    const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved
+    const key = folderKey(resolved)
     if (seen.has(key)) continue
     seen.add(key)
     result.push(resolved)
@@ -110,30 +136,30 @@ export async function loadSettings(): Promise<AppSettings> {
 }
 
 export async function updateAutoUpdateSetting(enabled: boolean): Promise<AppSettings> {
-  const stored = await readStoredSettings()
-  stored.autoUpdateEnabled = enabled
-  await writeStoredSettings(stored)
+  const stored = await updateSettings(stored => {
+    stored.autoUpdateEnabled = enabled
+  })
   return toAppSettings(stored)
 }
 
 export async function updateOutlineDefaultOpenSetting(enabled: boolean): Promise<AppSettings> {
-  const stored = await readStoredSettings()
-  stored.outlineDefaultOpen = enabled
-  await writeStoredSettings(stored)
+  const stored = await updateSettings(stored => {
+    stored.outlineDefaultOpen = enabled
+  })
   return toAppSettings(stored)
 }
 
 export async function updateViewPreferences(visible: ViewMode[], preferred: ViewMode): Promise<AppSettings> {
-  const stored = await readStoredSettings()
-  Object.assign(stored, viewPreferences(visible, preferred))
-  await writeStoredSettings(stored)
+  const stored = await updateSettings(stored => {
+    Object.assign(stored, viewPreferences(visible, preferred))
+  })
   return toAppSettings(stored)
 }
 
 export async function saveUiStateSetting(partial: Partial<UiState>): Promise<void> {
-  const stored = await readStoredSettings()
-  stored.uiState = normalizeUiState({ ...stored.uiState, ...partial })
-  await writeStoredSettings(stored)
+  await updateSettings(stored => {
+    stored.uiState = normalizeUiState({ ...stored.uiState, ...partial })
+  })
 }
 
 export async function loadWindowBounds(): Promise<WindowBounds> {
@@ -149,37 +175,44 @@ export async function loadWindowBounds(): Promise<WindowBounds> {
 }
 
 export async function saveWindowBounds(bounds: WindowBounds): Promise<void> {
-  const stored = await readStoredSettings()
-  stored.windowBounds = bounds
-  await writeStoredSettings(stored)
-}
-
-export async function recordRecentFolder(dirPath: string): Promise<string[]> {
-  const stored = await readStoredSettings()
-  const current = normalizeRecentList(stored.recentFolders)
-  const resolved = path.resolve(dirPath)
-  const next = normalizeRecentList([resolved, ...current])
-  stored.recentFolders = next
-  await writeStoredSettings(stored)
-  return next
-}
-
-export async function removeRecentFolder(dirPath: string): Promise<string[]> {
-  const stored = await readStoredSettings()
-  const resolved = path.resolve(dirPath)
-  const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved
-  const next = normalizeRecentList(stored.recentFolders).filter((item) => {
-    const itemKey = process.platform === 'win32' ? item.toLowerCase() : item
-    return itemKey !== key
+  await updateSettings(stored => {
+    stored.windowBounds = bounds
   })
-  stored.recentFolders = next
-  await writeStoredSettings(stored)
-  return next
 }
 
-export async function clearRecentFolders(): Promise<string[]> {
+function updateRecentFolders(change: (current: string[]) => string[]): Promise<string[]> {
+  return updateSettings(stored => {
+    const folders = normalizeRecentList(change(normalizeRecentList(stored.recentFolders)))
+    stored.recentFolders = folders
+    const retained = new Set(folders.map(folderKey))
+    stored.lastFiles = Object.fromEntries(
+      Object.entries(stored.lastFiles ?? {}).filter(([key]) => retained.has(key))
+    )
+  }).then(stored => stored.recentFolders ?? [])
+}
+
+export function recordRecentFolder(dirPath: string): Promise<string[]> {
+  return updateRecentFolders(current => [dirPath, ...current])
+}
+
+export function removeRecentFolder(dirPath: string): Promise<string[]> {
+  return updateRecentFolders(current => current.filter(dir => folderKey(dir) !== folderKey(dirPath)))
+}
+
+export function clearRecentFolders(): Promise<string[]> {
+  return updateRecentFolders(() => [])
+}
+
+export async function rememberRecentFile(dir: string, file: string): Promise<void> {
+  const key = folderKey(dir)
+  await updateSettings(stored => {
+    if (!normalizeRecentList(stored.recentFolders).some(item => folderKey(item) === key)) return
+    stored.lastFiles = { ...stored.lastFiles, [key]: path.relative(dir, file) }
+  })
+}
+
+export async function lastFileForFolder(dir: string): Promise<string | undefined> {
   const stored = await readStoredSettings()
-  stored.recentFolders = []
-  await writeStoredSettings(stored)
-  return []
+  const relative = stored.lastFiles?.[folderKey(dir)]
+  return typeof relative === 'string' && relative ? path.resolve(dir, relative) : undefined
 }

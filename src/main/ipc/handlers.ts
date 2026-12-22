@@ -12,15 +12,17 @@ import {
 } from '../services/fileService'
 import {
   clearRecentFolders,
+  lastFileForFolder,
   loadSettings,
   recordRecentFolder,
+  rememberRecentFile,
   removeRecentFolder,
   saveUiStateSetting,
   updateAutoUpdateSetting,
   updateViewPreferences,
   updateOutlineDefaultOpenSetting
 } from '../services/settingsService'
-import { buildMarkdownTree, isPathInsideRoot } from '../services/treeService'
+import { buildMarkdownTree, findTreeFile, isPathInsideRoot } from '../services/treeService'
 import {
   checkForUpdatesManually,
   downloadAvailableUpdate,
@@ -212,6 +214,10 @@ export function registerIpcHandlers(
     quitAndInstallUpdate()
   })
 
+  ipcMain.handle('recent:rememberFile', async (_event, dir: string, file: string) => {
+    if (isMarkdownFilename(file) && isPathInsideRoot(file, dir)) await rememberRecentFile(dir, file)
+  })
+
   ipcMain.handle(
     'recent:openFolder',
     async (_event, dirPath: string): Promise<OpenRecentFolderResponse> => {
@@ -223,7 +229,13 @@ export function registerIpcHandlers(
         }
         const tree = await buildMarkdownTree(dirPath)
         const recentFolders = await recordRecentFolder(dirPath)
-        return { ok: true, rootDir: dirPath, tree, recentFolders }
+        const last = await lastFileForFolder(dirPath)
+        const file = last && findTreeFile(tree, last)
+        const result = file ? await readDocument(file) : undefined
+        return {
+          ok: true, rootDir: dirPath, tree, recentFolders,
+          document: result?.ok ? result.document : undefined
+        }
       } catch {
         const recentFolders = await removeRecentFolder(dirPath)
         return { ok: false, message: '目录不存在或无法访问，已从历史中移除', recentFolders }

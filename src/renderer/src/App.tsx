@@ -275,6 +275,12 @@ export function App() {
         }
         setRootDir(res.rootDir)
         setTree(res.tree)
+        if (res.document) {
+          applyDocument(res.document)
+          return
+        }
+        setSidebarOpen(true)
+        setSidebarTab('files')
         setActiveDoc(null)
         setContent('')
         setSavedContent('')
@@ -451,6 +457,14 @@ export function App() {
       requestAction({ type: 'open-os-file', filePath })
     })
   }, [requestAction])
+
+  // Track the active path, including nested files and renames, without recording every save.
+  useEffect(() => {
+    if (!rootDir || !activeDoc?.path) return
+    void window.api.rememberRecentFile(rootDir, activeDoc.path).catch(() => {
+      showToast('无法记录此目录上次打开的文件', 'error')
+    })
+  }, [rootDir, activeDoc?.path, showToast])
 
   // Watch currently open file & root folder for external changes
   useEffect(() => {

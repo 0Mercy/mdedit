@@ -88,7 +88,7 @@ export interface AppSettings {
 }
 
 export type OpenRecentFolderResponse =
-  | { ok: true; rootDir: string; tree: FileTreeNode[]; recentFolders: string[] }
+  | { ok: true; rootDir: string; tree: FileTreeNode[]; recentFolders: string[]; document?: OpenedDocument }
   | { ok: false; message: string; recentFolders: string[] }
 
 export type FileMutationResponse =
@@ -184,6 +184,7 @@ export interface MdeditApi {
   ) => Promise<OpenLinkResponse>
   openExternalUrl: (url: string) => Promise<void>
   openRecentFolder: (dirPath: string) => Promise<OpenRecentFolderResponse>
+  rememberRecentFile: (dirPath: string, filePath: string) => Promise<void>
   removeRecentFolder: (dirPath: string) => Promise<string[]>
   clearRecentFolders: () => Promise<string[]>
   confirmCloseResponse: (allowClose: boolean) => void

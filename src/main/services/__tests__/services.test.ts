@@ -9,7 +9,23 @@ import {
   readDocument,
   saveDocument
 } from '../fileService.ts'
-import { buildMarkdownTree, isPathInsideRoot } from '../treeService.ts'
+import { buildMarkdownTree, findTreeFile, isPathInsideRoot } from '../treeService.ts'
+
+test('recent files must still exist under the selected root, including nested files', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mdedit-recent-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  const dir = path.join(root, '子目录')
+  const nested = path.join(dir, 'note.md')
+  await fs.mkdir(dir)
+  await fs.writeFile(nested, 'nested')
+  await fs.writeFile(path.join(root, 'note.md'), 'other')
+  const tree = await buildMarkdownTree(root)
+  assert.equal(findTreeFile(tree, nested), nested)
+  assert.equal(findTreeFile(tree, dir), undefined)
+  assert.equal(findTreeFile(tree, path.resolve(root, '../note.md')), undefined)
+  await fs.unlink(nested)
+  assert.equal(findTreeFile(await buildMarkdownTree(root), nested), undefined)
+})
 
 test('decodeUtf8Buffer and encodeUtf8Buffer preserve BOM and CRLF', () => {
   const bomCrlf = Buffer.concat([

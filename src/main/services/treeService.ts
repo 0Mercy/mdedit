@@ -49,6 +49,16 @@ export async function buildMarkdownTree(rootDir: string): Promise<FileTreeNode[]
   return [...dirs, ...files]
 }
 
+// Restore only files present in the freshly scanned tree, never arbitrary settings paths.
+export function findTreeFile(tree: FileTreeNode[], targetPath: string): string | undefined {
+  for (const node of tree) {
+    if (node.type === 'file' && path.relative(targetPath, node.path) === '') return node.path
+    if (node.children && isPathInsideRoot(targetPath, node.path)) {
+      return findTreeFile(node.children, targetPath)
+    }
+  }
+}
+
 export function isPathInsideRoot(targetPath: string, rootDir: string): boolean {
   const relative = path.relative(path.resolve(rootDir), path.resolve(targetPath))
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))

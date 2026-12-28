@@ -19,6 +19,7 @@ import { extractOutline } from './utils/outline'
 import { viewPreferences } from '../../shared/viewPreferences'
 
 type PendingAction =
+  | { type: 'back' }
   | { type: 'open-file' }
   | { type: 'open-os-file'; filePath: string }
   | { type: 'open-folder' }
@@ -106,6 +107,17 @@ export function App() {
   activeDocRef.current = activeDoc
   const rootDirRef = useRef(rootDir)
   rootDirRef.current = rootDir
+  const backStack = useRef<{ path: string; root: string }[]>([])
+  const backingUp = useRef(false)
+  const lastBackInput = useRef({ native: false, time: -Infinity })
+
+  const rememberCurrent = useCallback(() => {
+    const path = activeDocRef.current?.path
+    const root = rootDirRef.current
+    if (!path || !root) return
+    backStack.current.push({ path, root })
+    if (backStack.current.length > 100) backStack.current.shift()
+  }, [])
 
   const isDirty = activeDoc !== null && content !== savedContent
 
@@ -117,11 +129,12 @@ export function App() {
     setToast({ id, kind, message })
     toastTimerRef.current = window.setTimeout(() => {
       setToast((current) => (current?.id === id ? null : current))
-    }, 3200)
+    }, kind === 'info' ? 1200 : 3200)
   }, [])
 
   const applyDocument = useCallback(
-    (doc: OpenedDocument) => {
+    (doc: OpenedDocument, fromHistory = false) => {
+      if (!fromHistory && activeDocRef.current?.path !== doc.path) rememberCurrent()
       setActiveDoc(doc)
       setContent(doc.content)
       setSavedContent(doc.content)
@@ -133,7 +146,7 @@ export function App() {
         setSidebarTab('outline')
       }
     },
-    [settings.outlineDefaultOpen]
+    [settings.outlineDefaultOpen, rememberCurrent]
   )
 
   const updateContentWithHistory = useCallback((nextContent: string, coalesce = false) => {
@@ -226,6 +239,35 @@ export function App() {
         return
       }
 
+      if (action.type === 'back') {
+        if (backingUp.current) return
+        backingUp.current = true
+        const original = activeDocRef.current?.path
+        const before = contentRef.current
+        try {
+          while (backStack.current.length) {
+            const entry = backStack.current.at(-1)!
+            const result = await window.api.readFile(entry.path)
+            const tree = result.ok && entry.root !== rootDir
+              ? await window.api.readTree(entry.root) : null
+            if (original !== activeDocRef.current?.path || before !== contentRef.current ||
+                entry !== backStack.current.at(-1)) return
+            backStack.current.pop()
+            if (!result.ok || entry.path === original) continue
+            if (tree) {
+              setRootDir(entry.root)
+              setTree(tree)
+            }
+            applyDocument(result.document, true)
+            return
+          }
+          showToast('上一个文件已移动或无法读取', 'info')
+        } finally {
+          backingUp.current = false
+        }
+        return
+      }
+
       if (action.type === 'open-file') {
         const res = await window.api.openFileDialog()
         if (!res) return
@@ -256,6 +298,7 @@ export function App() {
       if (action.type === 'open-folder') {
         const res = await window.api.openFolderDialog()
         if (!res) return
+        rememberCurrent()
         setRootDir(res.rootDir)
         setTree(res.tree)
         setActiveDoc(null)
@@ -279,6 +322,7 @@ export function App() {
           applyDocument(res.document)
           return
         }
+        rememberCurrent()
         setSidebarOpen(true)
         setSidebarTab('files')
         setActiveDoc(null)
@@ -298,6 +342,7 @@ export function App() {
         setTree(res.tree)
         setSettings((prev) => ({ ...prev, recentFolders: res.recentFolders }))
         if (res.kind === 'folder') {
+          rememberCurrent()
           setActiveDoc(null)
           setContent('')
           setSavedContent('')
@@ -342,7 +387,7 @@ export function App() {
         }
       }
     },
-    [activeDoc, applyDocument, rootDir, showToast]
+    [activeDoc, applyDocument, rememberCurrent, rootDir, showToast]
   )
 
   const requestAction = useCallback(
@@ -358,6 +403,31 @@ export function App() {
     },
     [activeDoc?.path, isDirty, runActionNow]
   )
+
+  useEffect(() => {
+    const back = (native: boolean) => {
+      // One physical press can deliver both a mouse event and a system back command.
+      const now = performance.now()
+      if (lastBackInput.current.native !== native && now - lastBackInput.current.time < 250) return
+      lastBackInput.current = { native, time: now }
+      if (backingUp.current || !backStack.current.length || document.querySelector('[role="dialog"]')) return
+      requestAction({ type: 'back' })
+    }
+    const sideButton = (event: MouseEvent) => {
+      if (event.button !== 3) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.type === 'mousedown') back(false)
+    }
+    const unsubscribe = window.api.onNavigateBack(() => back(true))
+    window.addEventListener('mousedown', sideButton, true)
+    window.addEventListener('mouseup', sideButton, true)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('mousedown', sideButton, true)
+      window.removeEventListener('mouseup', sideButton, true)
+    }
+  }, [requestAction])
 
   const handleRefreshTree = useCallback(async () => {
     if (!rootDir) return
@@ -610,6 +680,9 @@ export function App() {
     }
     setRenameModal(null)
     setTree(res.tree)
+    for (const entry of backStack.current) {
+      if (entry.path === res.oldPath) entry.path = res.newPath
+    }
     if (activeDoc?.path === res.oldPath) {
       setActiveDoc((prev) =>
         prev ? { ...prev, path: res.newPath, name: res.newName } : null
@@ -626,6 +699,7 @@ export function App() {
       return
     }
     const deletedPath = res.deletedPath
+    backStack.current = backStack.current.filter(entry => entry.path !== deletedPath)
     setDeleteModal(null)
     setTree(res.tree)
     if (activeDoc?.path === deletedPath) {

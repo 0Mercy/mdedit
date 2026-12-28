@@ -187,6 +187,7 @@ export interface MdeditApi {
   rememberRecentFile: (dirPath: string, filePath: string) => Promise<void>
   removeRecentFolder: (dirPath: string) => Promise<string[]>
   clearRecentFolders: () => Promise<string[]>
+  onNavigateBack: (callback: () => void) => () => void
   confirmCloseResponse: (allowClose: boolean) => void
   onCloseRequested: (callback: () => void) => () => void
   getSettings: () => Promise<AppSettings>

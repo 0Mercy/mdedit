@@ -158,6 +158,12 @@ async function createWindow(): Promise<void> {
     workspaceWatcher.checkNow()
   })
 
+  mainWindow.on('app-command', (event, command) => {
+    if (command !== 'browser-backward') return
+    event.preventDefault()
+    mainWindow?.webContents.send('app:back')
+  })
+
   mainWindow.on('closed', () => {
     workspaceWatcher.setTargets(null, null, null)
     mainWindow = null

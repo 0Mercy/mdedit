@@ -43,6 +43,11 @@ const api: MdeditApi = {
   rememberRecentFile: (dirPath, filePath) => ipcRenderer.invoke('recent:rememberFile', dirPath, filePath),
   removeRecentFolder: (dirPath: string) => ipcRenderer.invoke('recent:removeFolder', dirPath),
   clearRecentFolders: () => ipcRenderer.invoke('recent:clearFolders'),
+  onNavigateBack: (callback) => {
+    const listener = () => callback()
+    ipcRenderer.on('app:back', listener)
+    return () => ipcRenderer.removeListener('app:back', listener)
+  },
   confirmCloseResponse: (allowClose: boolean) => ipcRenderer.send('app:confirm-close', allowClose),
   onCloseRequested: (callback: () => void) => {
     const listener = () => callback()

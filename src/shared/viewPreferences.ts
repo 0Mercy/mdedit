@@ -7,6 +7,6 @@ export function viewPreferences(visible?: ViewMode[], preferred?: ViewMode) {
   const visibleViewModes: ViewMode[] = selected.length ? selected : ['preview', 'live']
   const defaultViewMode = preferred && visibleViewModes.includes(preferred)
     ? preferred
-    : visibleViewModes.includes('live') ? 'live' : visibleViewModes[0]
+    : visibleViewModes[0]
   return { visibleViewModes, defaultViewMode }
 }

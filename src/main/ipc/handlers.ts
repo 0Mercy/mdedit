@@ -224,8 +224,7 @@ export function registerIpcHandlers(
       try {
         const stat = await fs.stat(dirPath)
         if (!stat.isDirectory()) {
-          const recentFolders = await removeRecentFolder(dirPath)
-          return { ok: false, message: '该路径不是有效目录，已从历史中移除', recentFolders }
+          return { ok: false, message: '该路径不是有效目录，已保留历史记录' }
         }
         const tree = await buildMarkdownTree(dirPath)
         const recentFolders = await recordRecentFolder(dirPath)
@@ -237,8 +236,7 @@ export function registerIpcHandlers(
           document: result?.ok ? result.document : undefined
         }
       } catch {
-        const recentFolders = await removeRecentFolder(dirPath)
-        return { ok: false, message: '目录不存在或无法访问，已从历史中移除', recentFolders }
+        return { ok: false, message: '暂时无法打开目录，已保留历史记录' }
       }
     }
   )

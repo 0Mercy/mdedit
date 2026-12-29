@@ -89,7 +89,7 @@ export interface AppSettings {
 
 export type OpenRecentFolderResponse =
   | { ok: true; rootDir: string; tree: FileTreeNode[]; recentFolders: string[]; document?: OpenedDocument }
-  | { ok: false; message: string; recentFolders: string[] }
+  | { ok: false; message: string }
 
 export type FileMutationResponse =
   | { ok: true; document: OpenedDocument; tree: FileTreeNode[] }

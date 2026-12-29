@@ -28,7 +28,7 @@ interface StoredSettings {
 const DEFAULT_UI_STATE: UiState = {
   sidebarOpen: true,
   sidebarWidth: 248,
-  viewMode: 'live',
+  viewMode: 'preview',
   splitRatio: 0.5
 }
 
@@ -41,21 +41,34 @@ let pendingWrite = Promise.resolve()
 
 async function readStoredSettings(): Promise<StoredSettings> {
   await pendingWrite
-  return readSettingsFile()
+  return readSettingsFile().catch(() => {
+    console.warn('无法读取设置，暂时使用默认值，原设置文件将保留')
+    return {}
+  })
 }
 
 async function readSettingsFile(): Promise<StoredSettings> {
   try {
     const raw = await fs.readFile(getSettingsPath(), 'utf8')
-    return JSON.parse(raw) as StoredSettings
-  } catch {
-    return {}
+    const settings = JSON.parse(raw)
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+      throw new SyntaxError('设置文件格式无效')
+    }
+    return settings
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
+    throw error
   }
 }
 
 function updateSettings(change: (stored: StoredSettings) => void): Promise<StoredSettings> {
   const result = pendingWrite.then(async () => {
-    const stored = await readSettingsFile()
+    const stored = await readSettingsFile().catch(async (error): Promise<StoredSettings> => {
+      if (!(error instanceof SyntaxError)) throw error
+      const file = getSettingsPath()
+      await fs.copyFile(file, file + '.invalid-' + Date.now(), fs.constants.COPYFILE_EXCL)
+      return {}
+    })
     change(stored)
     await writeStoredSettings(stored)
     return stored
@@ -68,7 +81,10 @@ function updateSettings(change: (stored: StoredSettings) => void): Promise<Store
 async function writeStoredSettings(stored: StoredSettings): Promise<void> {
   const filePath = getSettingsPath()
   await fs.mkdir(path.dirname(filePath), { recursive: true })
-  await fs.writeFile(filePath, JSON.stringify(stored, null, 2), 'utf8')
+  // A shutdown during a write must leave the previous settings intact.
+  const temporary = filePath + '.tmp'
+  await fs.writeFile(temporary, JSON.stringify(stored, null, 2), { encoding: 'utf8', flush: true })
+  await fs.rename(temporary, filePath)
 }
 
 function folderKey(dir: string): string {
@@ -113,7 +129,7 @@ function normalizeUiState(raw: Partial<UiState> | undefined): UiState {
   }
 }
 
-function normalizeViewMode(mode: unknown, fallback: ViewMode = 'live'): ViewMode {
+function normalizeViewMode(mode: unknown, fallback: ViewMode = 'preview'): ViewMode {
   return mode === 'editor' || mode === 'preview' || mode === 'split' || mode === 'live'
     ? mode
     : fallback

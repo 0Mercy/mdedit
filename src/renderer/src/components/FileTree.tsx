@@ -2,7 +2,6 @@ import {
   ChevronDown,
   ChevronRight,
   FilePlus,
-  FileText,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -217,7 +216,6 @@ export function FileTree({
                   <TreeNodeItem
                     key={node.path}
                     node={node}
-                    depth={0}
                     expanded={expanded}
                     activeFilePath={activeFilePath}
                     onToggleDir={toggleDir}
@@ -257,7 +255,7 @@ export function FileTree({
                         onClick={() => onOpenRecentFolder(dir)}
                         title={dir}
                       >
-                        <Folder size={13} className="tree-icon" />
+                        <Folder size={15} className="tree-icon tree-folder-icon" />
                         <span className="recent-name">{getBaseName(dir)}</span>
                       </button>
                       <button
@@ -281,9 +279,19 @@ export function FileTree({
   )
 }
 
+function MarkdownFileIcon() {
+  return (
+    <svg className="tree-icon markdown-file-icon" width="17" height="17" viewBox="0 0 20 20"
+      fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 1.75h7l4.5 4.5V16.5A1.75 1.75 0 0 1 14.75 18.25H5a1.75 1.75 0 0 1-1.75-1.75v-13A1.75 1.75 0 0 1 5 1.75Z"
+        fill="currentColor" fillOpacity=".08" />
+      <path d="M12 2v4.25h4.25M6.75 14.5V9l3.1 3.4L13 9v5.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 interface TreeNodeItemProps {
   node: FileTreeNode
-  depth: number
   expanded: Set<string>
   activeFilePath: string | null
   onToggleDir: (dirPath: string) => void
@@ -294,7 +302,6 @@ interface TreeNodeItemProps {
 
 function TreeNodeItem({
   node,
-  depth,
   expanded,
   activeFilePath,
   onToggleDir,
@@ -302,8 +309,6 @@ function TreeNodeItem({
   onRequestRenameFile,
   onRequestDeleteFile
 }: TreeNodeItemProps) {
-  const paddingLeft = 10 + depth * 14
-
   if (node.type === 'directory') {
     const isOpen = expanded.has(node.path)
     return (
@@ -311,15 +316,14 @@ function TreeNodeItem({
         <button
           type="button"
           className="tree-row tree-dir"
-          style={{ paddingLeft }}
           onClick={() => onToggleDir(node.path)}
           title={node.path}
         >
           <span className="tree-chevron">
             {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </span>
-          <span className="tree-icon">
-            {isOpen ? <FolderOpen size={14} /> : <Folder size={14} />}
+          <span className="tree-icon tree-folder-icon">
+            {isOpen ? <FolderOpen size={17} /> : <Folder size={17} />}
           </span>
           <span className="tree-label">{node.name}</span>
         </button>
@@ -330,7 +334,6 @@ function TreeNodeItem({
               <TreeNodeItem
                 key={child.path}
                 node={child}
-                depth={depth + 1}
                 expanded={expanded}
                 activeFilePath={activeFilePath}
                 onToggleDir={onToggleDir}
@@ -351,13 +354,10 @@ function TreeNodeItem({
       <button
         type="button"
         className={`tree-row tree-file ${isActive ? 'is-active' : ''}`}
-        style={{ paddingLeft: paddingLeft + 18 }}
         onClick={() => onSelectFile(node.path)}
         title={node.path}
       >
-        <span className="tree-icon">
-          <FileText size={14} />
-        </span>
+        <MarkdownFileIcon />
         <span className="tree-label">{node.name}</span>
       </button>
 

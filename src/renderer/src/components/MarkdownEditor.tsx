@@ -21,7 +21,7 @@ export interface EditorScrollHandle {
   view: EditorView
   scrollToLine: (line: number, atBottom: boolean) => void
   getPosition: () => { line: number; atBottom: boolean }
-  remeasure: () => void
+  remeasure: (targetLine?: number) => void
 }
 
 interface MarkdownEditorProps {
@@ -54,8 +54,8 @@ interface SelectionToolbarState {
 const baseEditorTheme = EditorView.theme({
   '&': {
     height: '100%',
-    backgroundColor: '#ffffff',
-    color: '#1d1d1f',
+    backgroundColor: 'var(--bg-surface)',
+    color: 'var(--reading-color)',
     fontSize: '14px'
   },
   '.cm-scroller': {
@@ -67,20 +67,20 @@ const baseEditorTheme = EditorView.theme({
   },
   '.cm-content': {
     padding: '0 20px',
-    caretColor: '#1d1d1f'
+    caretColor: 'var(--reading-color)'
   },
   '.cm-gutters': {
-    backgroundColor: '#ffffff',
-    color: '#a1a1aa',
+    backgroundColor: 'var(--bg-surface)',
+    color: 'var(--text-muted)',
     border: 'none',
     paddingLeft: '8px'
   },
   '.cm-activeLine': {
-    backgroundColor: '#f5f6f8'
+    backgroundColor: 'var(--bg-subtle)'
   },
   '.cm-activeLineGutter': {
     backgroundColor: 'transparent',
-    color: '#52525b'
+    color: 'var(--accent)'
   },
   '&.cm-focused': {
     outline: 'none'
@@ -93,22 +93,25 @@ const baseEditorTheme = EditorView.theme({
 const liveEditorTheme = EditorView.theme({
   '&': {
     height: '100%',
-    backgroundColor: '#ffffff',
-    color: '#1d1d1f',
-    fontSize: '15.5px'
+    backgroundColor: 'var(--bg-surface)',
+    color: 'var(--reading-color)',
+    fontSize: 'var(--reading-size)'
   },
   '.cm-scroller': {
     overflow: 'auto',
     fontFamily:
       '-apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif',
-    lineHeight: '1.78',
-    padding: '28px 0 64px'
+    lineHeight: 'var(--reading-leading)',
+    padding: '24px 0 64px'
   },
   '.cm-content': {
-    maxWidth: '800px',
+    maxWidth: 'calc(var(--reading-width) + 2 * var(--reading-gutter))',
     margin: '0 auto',
-    padding: '0 32px',
-    caretColor: '#1d1d1f'
+    padding: '0 var(--reading-gutter)',
+    caretColor: 'var(--reading-color)'
+  },
+  '.cm-line': {
+    paddingInline: '0'
   },
   '&.cm-focused': {
     outline: 'none'
@@ -344,15 +347,7 @@ export function MarkdownEditor({
         markdown({ extensions: GFM }),
         EditorView.lineWrapping,
         themeCompartment.of(liveModeRef.current ? liveEditorTheme : baseEditorTheme),
-        liveContextCompartment.of(
-          livePreviewContextFacet.of({
-            repository,
-            enabled: liveModeRef.current,
-            filePath: filePathRef.current ?? null,
-            onOpenLink: (href) => onOpenLinkRef.current?.(href),
-            onExpandMermaid: (source) => onExpandMermaidRef.current?.(source)
-          })
-        ),
+        liveContextCompartment.of([]),
         livePreviewField,
         EditorView.domEventHandlers({
           click(event, editorView) {
@@ -464,7 +459,14 @@ export function MarkdownEditor({
       scrollHandleRef.current = {
         view,
         getPosition,
-        remeasure: () => view.requestMeasure(),
+        remeasure: (targetLine) => {
+          if (targetLine !== undefined) {
+            const doc = view.state.doc
+            const line = doc.line(Math.max(1, Math.min(doc.lines, Math.floor(targetLine))))
+            view.dispatch({ effects: EditorView.scrollIntoView(line.from, { y: 'start' }) })
+          }
+          view.requestMeasure()
+        },
         scrollToLine: (targetLine: number, atBottom: boolean) => {
           if (atBottom) {
             scroller.scrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
@@ -514,23 +516,29 @@ export function MarkdownEditor({
     view.dispatch({
       effects: [
         gutterCompartment.reconfigure(liveMode ? drawSelection() : [lineNumbers(), highlightActiveLine()]),
-        themeCompartment.reconfigure(liveMode ? liveEditorTheme : baseEditorTheme),
-        liveContextCompartment.reconfigure(
-          livePreviewContextFacet.of({
-            repository,
-            enabled: liveMode,
-            filePath: filePath ?? null,
-            onOpenLink: (href) => onOpenLinkRef.current?.(href),
-            onExpandMermaid: (source) => onExpandMermaidRef.current?.(source)
-          })
-        )
+        themeCompartment.reconfigure(liveMode ? liveEditorTheme : baseEditorTheme)
       ]
     })
-    if (!liveMode) {
+    if (liveMode) {
+      // Measure the base font before applying variable-height headings and widgets.
+      // Otherwise the first font measurement can replace their heights with single-line estimates.
+      view.lineBlockAtHeight(0)
+    } else {
       setSlashMenu(null)
       setSelectionToolbar(null)
     }
-  }, [repository, filePath, gutterCompartment, liveContextCompartment, liveMode, themeCompartment])
+    view.dispatch({
+      effects: liveContextCompartment.reconfigure(
+        livePreviewContextFacet.of({
+          repository,
+          enabled: liveMode,
+          filePath: filePath ?? null,
+          onOpenLink: (href) => onOpenLinkRef.current?.(href),
+          onExpandMermaid: (source) => onExpandMermaidRef.current?.(source)
+        })
+      )
+    })
+  }, [docKey, repository, filePath, gutterCompartment, liveContextCompartment, liveMode, themeCompartment])
 
   // Sync external updates (e.g. undo/redo, preview checkbox, external watch)
   useEffect(() => {

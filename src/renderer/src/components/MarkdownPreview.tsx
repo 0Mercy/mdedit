@@ -30,6 +30,7 @@ import {
 } from '../utils/markdownEdit'
 
 export interface PreviewScrollHandle {
+  getPosition: () => { line: number; atBottom: boolean } | undefined
   scrollToLine: (line: number, atBottom: boolean) => void
 }
 
@@ -59,16 +60,51 @@ interface BlockAnchor {
 }
 
 function collectBlockAnchors(container: HTMLElement): BlockAnchor[] {
-  const containerRect = container.getBoundingClientRect()
+  const origin = container.getBoundingClientRect().top + parseFloat(getComputedStyle(container).paddingTop)
   const nodes = container.querySelectorAll<HTMLElement>('.md-block[data-line]')
   const anchors: BlockAnchor[] = []
-  for (const node of nodes) {
+  for (const [index, node] of nodes.entries()) {
     const line = Number(node.dataset.line)
     if (!Number.isFinite(line)) continue
-    const top = node.getBoundingClientRect().top - containerRect.top + container.scrollTop
+    const rect = node.getBoundingClientRect()
+    const top = rect.top - origin + container.scrollTop
     anchors.push({ line, top })
+    // Keep wrapped lines inside their source block. Blank Markdown lines occupy only the gap.
+    const after = Number(node.dataset.endLine) + 1
+    const next = nodes[index + 1]
+    if (!next || after < Number(next.dataset.line)) {
+      anchors.push({ line: after, top: top + rect.height })
+    }
   }
   return anchors
+}
+
+function getPreviewPosition(el: HTMLElement) {
+  const maxScroll = el.scrollHeight - el.clientHeight
+  if (maxScroll <= 0 || el.scrollTop <= 0) return { line: 1, atBottom: false }
+  if (el.scrollTop >= maxScroll - 2) return { line: Number.MAX_SAFE_INTEGER, atBottom: true }
+
+  const anchors = collectBlockAnchors(el)
+  if (!anchors.length) return { line: 1, atBottom: false }
+  const top = el.scrollTop
+  if (top <= anchors[0].top) {
+    const ratio = anchors[0].top > 0 ? top / anchors[0].top : 0
+    return { line: 1 + ratio * Math.max(0, anchors[0].line - 1), atBottom: false }
+  }
+
+  for (let i = 0; i < anchors.length - 1; i++) {
+    const cur = anchors[i]
+    const next = anchors[i + 1]
+    if (top >= cur.top && top <= next.top) {
+      // Avoid drifting into the previous line on repeated switches at fractional pixel boundaries.
+      if (next.top - top < 3) return { line: next.line, atBottom: false }
+      const span = Math.max(1, next.top - cur.top)
+      const t = (top - cur.top) / span
+      return { line: cur.line + t * (next.line - cur.line), atBottom: false }
+    }
+  }
+
+  return { line: anchors[anchors.length - 1].line, atBottom: false }
 }
 
 export function MarkdownPreview({
@@ -178,6 +214,7 @@ export function MarkdownPreview({
   useEffect(() => {
     if (!scrollHandleRef) return
     scrollHandleRef.current = {
+      getPosition: () => containerRef.current ? getPreviewPosition(containerRef.current) : undefined,
       scrollToLine: (targetLine: number, atBottom: boolean) => {
         const container = containerRef.current
         if (!container) return
@@ -210,10 +247,7 @@ export function MarkdownPreview({
           }
         }
 
-        const last = anchors[anchors.length - 1]
-        const remainingTop = Math.max(0, maxScroll - last.top)
-        const extraRatio = Math.min(1, (targetLine - last.line) / 20)
-        container.scrollTop = last.top + extraRatio * remainingTop
+        container.scrollTop = maxScroll
       }
     }
     return () => {
@@ -328,43 +362,9 @@ export function MarkdownPreview({
   }
 
   const handleScroll = () => {
-    const el = containerRef.current
-    if (!el || !onScrollLine) return
-    const maxScroll = el.scrollHeight - el.clientHeight
-    if (maxScroll <= 0 || el.scrollTop <= 0) {
-      onScrollLine(1, false)
-      return
-    }
-    if (el.scrollTop >= maxScroll - 2) {
-      onScrollLine(Number.MAX_SAFE_INTEGER, true)
-      return
-    }
-
-    const anchors = collectBlockAnchors(el)
-    if (anchors.length === 0) return
-
-    const top = el.scrollTop
-    if (top <= anchors[0].top) {
-      const ratio = anchors[0].top > 0 ? top / anchors[0].top : 0
-      onScrollLine(1 + ratio * Math.max(0, anchors[0].line - 1), false)
-      return
-    }
-
-    for (let i = 0; i < anchors.length - 1; i++) {
-      const cur = anchors[i]
-      const next = anchors[i + 1]
-      if (top >= cur.top && top <= next.top) {
-        const span = Math.max(1, next.top - cur.top)
-        const t = (top - cur.top) / span
-        onScrollLine(cur.line + t * (next.line - cur.line), false)
-        return
-      }
-    }
-
-    const last = anchors[anchors.length - 1]
-    const remaining = Math.max(1, maxScroll - last.top)
-    const extra = (top - last.top) / remaining
-    onScrollLine(last.line + extra * 20, false)
+    if (!containerRef.current || !onScrollLine) return
+    const { line, atBottom } = getPreviewPosition(containerRef.current)
+    onScrollLine(line, atBottom)
   }
 
   return (

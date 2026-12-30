@@ -586,12 +586,27 @@ function buildLiveDecorations(viewState: EditorView['state'], focused: boolean) 
         return false
       }
 
-      // Hide the bullet on tasks, which already have a checkbox.
       if (name === 'ListMark') {
         const parent = node.node.parent
         const isBullet = parent?.parent?.name === 'BulletList'
+        const line = doc.lineAt(node.from)
+        const prefix = doc.sliceString(line.from, node.from)
+        // Hang wrapped text under the item. Keep the original whitespace editable,
+        // and let block quotes and other compound prefixes use their own layout.
+        if (/^ *$/.test(prefix)) {
+          let level = 0
+          for (let ancestor = parent?.parent; ancestor; ancestor = ancestor.parent) {
+            if (ancestor.name === 'ListItem') level++
+          }
+          const extraDigits = isBullet ? 0 : Math.max(0, node.to - node.from - 2)
+          const style = [
+            `--list-level: ${level}`,
+            `--list-marker: calc(var(--list-indent) + ${extraDigits}ch)`,
+            `--list-spaces: ${prefix.length * 0.25}em`
+          ].join(';')
+          decos.push(Decoration.line({ class: 'cm-live-list', attributes: { style } }).range(line.from))
+        }
         if (isBullet) {
-          const line = doc.lineAt(node.from)
           const hasTask = /^\s*[-*+]\s+\[[ xX]\]/.test(line.text)
           const afterSpace = doc.sliceString(node.to, node.to + 1) === ' ' ? 1 : 0
           if (hasTask) {

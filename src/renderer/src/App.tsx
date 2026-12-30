@@ -608,8 +608,7 @@ export function App() {
     try {
       const updated = await window.api.setViewPreferences(visible, preferred ?? settings.defaultViewMode)
       setSettings(updated)
-      setViewMode(current => preferred || !updated.visibleViewModes.includes(current)
-        ? updated.defaultViewMode : current)
+      if (preferred || !updated.visibleViewModes.includes(viewMode)) changeViewMode(updated.defaultViewMode)
     } catch {
       showToast('无法保存视图设置', 'error')
     }
@@ -908,6 +907,51 @@ export function App() {
 
   const docKey = activeDoc ? `${activeDoc.path}:${loadVersion}` : 'empty'
 
+  const pendingPosition = useRef<{ docKey: string; line: number; atBottom: boolean } | null>(null)
+  const changeViewMode = (next: ViewMode) => {
+    if (next === viewMode) return
+    const source = viewMode === 'preview' ? previewScrollHandleRef.current : editorScrollHandleRef.current
+    const position = source?.getPosition()
+    pendingPosition.current = position ? { docKey, ...position } : null
+    setViewMode(next)
+  }
+
+  useEffect(() => {
+    const position = pendingPosition.current
+    pendingPosition.current = null
+    if (!position || position.docKey !== docKey) return
+    const editor = editorScrollHandleRef.current
+    const preview = previewScrollHandleRef.current
+    const suppressSync = () => {
+      suppressEditorScrollUntilRef.current = suppressPreviewScrollUntilRef.current = performance.now() + 120
+    }
+    suppressSync()
+    preview?.scrollToLine(position.line, position.atBottom)
+    if (!editor) return
+
+    // Wrapped lines can change height across several CodeMirror viewport measurements.
+    editor.remeasure(position.line)
+    const controller = new AbortController()
+    const deadline = performance.now() + 350
+    let frame = 0
+    const stop = () => {
+      cancelAnimationFrame(frame)
+      controller.abort()
+    }
+    const restore = () => {
+      if (editorScrollHandleRef.current !== editor) return stop()
+      suppressSync()
+      editor.scrollToLine(position.line, position.atBottom)
+      if (performance.now() < deadline) frame = requestAnimationFrame(restore)
+      else stop()
+    }
+    frame = requestAnimationFrame(restore)
+    for (const event of ['wheel', 'pointerdown', 'keydown']) {
+      window.addEventListener(event, stop, { passive: true, signal: controller.signal })
+    }
+    return stop
+  }, [docKey, viewMode])
+
   return (
     <div
       className="app-shell"
@@ -927,7 +971,7 @@ export function App() {
         isDirty={isDirty}
         viewMode={viewMode}
         visibleViewModes={settings.visibleViewModes}
-        onChangeViewMode={setViewMode}
+        onChangeViewMode={changeViewMode}
         onSave={() => void executeSave(false)}
         canSave={activeDoc !== null && isDirty}
         onExportPdf={() => void handleExportPdf()}

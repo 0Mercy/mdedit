@@ -14,9 +14,9 @@ import {
 } from 'lucide-react'
 import type { UpdateStatus, ViewMode } from '../../../shared/types'
 
-export const viewOptions: { mode: ViewMode; label: string; hint: string; icon: typeof Eye }[] = [
-  { mode: 'preview', icon: Eye, label: '仅预览', hint: '阅读排版后的文档' },
-  { mode: 'live', icon: Sparkles, label: '实时编辑', hint: '直接编辑排版后的正文' },
+export const viewOptions: { mode: ViewMode; label: string; shortLabel?: string; hint: string; icon: typeof Eye }[] = [
+  { mode: 'preview', icon: Eye, label: '仅预览', shortLabel: '预览', hint: '阅读排版后的文档' },
+  { mode: 'live', icon: Sparkles, label: '实时编辑', shortLabel: '编辑', hint: '直接编辑排版后的正文' },
   { mode: 'split', icon: Columns2, label: '双栏', hint: '同时看源码和预览' },
   { mode: 'editor', icon: Pencil, label: '源码', hint: '编辑 Markdown 源文本' }
 ]
@@ -111,16 +111,17 @@ export function Toolbar({
 
       <div className="toolbar-group">
         <div className="segmented" role="group" aria-label="视图模式">
-          {viewOptions.filter(item => visibleViewModes.includes(item.mode)).map(({ mode, label, hint, icon: Icon }) => (
+          {viewOptions.filter(item => visibleViewModes.includes(item.mode)).map(({ mode, label, shortLabel, hint, icon: Icon }) => (
             <button
               key={mode}
               type="button"
               className={`seg-btn ${viewMode === mode ? 'is-active' : ''}`}
               onClick={() => onChangeViewMode(mode)}
+              aria-pressed={viewMode === mode}
               title={hint}
             >
               <Icon size={14} />
-              <span>{label}</span>
+              <span>{shortLabel ?? label}</span>
             </button>
           ))}
         </div>

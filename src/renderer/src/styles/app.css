@@ -3,13 +3,13 @@
   --bg-surface: #fff;
   --bg-subtle: #f2f6fb;
   --bg-hover: #eaf1fa;
-  --bg-selected: #e4efff;
+  --bg-selected: #ebf2fa;
   --border-light: #e6edf5;
   --text-primary: #182333;
   --text-secondary: #495f73;
   --text-muted: #657a91;
-  --accent: #155bc6;
-  --accent-hover: #104ba8;
+  --accent: #486b92;
+  --accent-hover: #3b5c80;
   --reading-color: #29394b;
   --heading-color: #101d2f;
   --reading-size: 16px;
@@ -278,7 +278,7 @@ button:focus-visible {
   flex-direction: column;
   background:
     radial-gradient(ellipse at top left, #fff9, transparent 55%),
-    linear-gradient(155deg, #eaf3ffb8, #f5f8fbd9 56%, #e7effbbc);
+    linear-gradient(155deg, #f0f6fcb8, #f5f8fbd9 56%, #eef4fabc);
   backdrop-filter: blur(16px) saturate(125%);
   box-shadow: inset -1px 0 #ffffffb3;
   overflow: hidden;
@@ -403,12 +403,12 @@ button:focus-visible {
   position: absolute;
   inset: 1px auto 5px 11px;
   width: 1px;
-  background: #587fb82b;
+  background: #7290ad24;
   pointer-events: none;
 }
 
 .tree-list[role='group']:has(.is-active)::before {
-  background: #6295d85c;
+  background: #84a4c449;
 }
 
 .tree-row {
@@ -438,12 +438,12 @@ button:focus-visible {
 }
 
 .tree-row:hover {
-  background: #dfeafa91;
+  background: #e5eef691;
 }
 
 .tree-file.is-active {
-  background: linear-gradient(90deg, #dceaff, #e5f0ff);
-  box-shadow: inset 0 0 0 1px #4174bd14;
+  background: linear-gradient(90deg, #e6eff9, #edf4fb);
+  box-shadow: inset 0 0 0 1px #6386a90e;
   font-weight: 600;
   color: var(--accent);
 }
@@ -461,20 +461,20 @@ button:focus-visible {
 }
 
 .markdown-file-icon {
-  color: #557caf;
+  color: #728eac;
 }
 
 .tree-folder-icon {
-  color: #6287b3;
+  color: #7894b1;
 }
 
 .tree-folder-icon:is(svg),
 .tree-folder-icon svg {
-  fill: #c3d9f5;
+  fill: #d7e5f3;
 }
 
 [aria-expanded='true'] > .tree-dir .tree-folder-icon {
-  color: #396cb1;
+  color: #587da3;
 }
 
 .tree-label {
@@ -679,7 +679,7 @@ button:focus-visible {
 }
 
 .markdown-body li::marker {
-  color: #5081c4;
+  color: #7194ba;
 }
 
 .markdown-body li + li {
@@ -1640,7 +1640,7 @@ button:focus-visible {
   text-indent: 0;
   width: 1.25em;
   text-align: center;
-  color: #5081c4;
+  color: #7194ba;
   font-weight: 700;
 }
 
